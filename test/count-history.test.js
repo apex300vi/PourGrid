@@ -96,3 +96,23 @@ test('new order snapshots are captured before completion clears a workspace',()=
   const html=require('node:fs').readFileSync('index.html','utf8');
   assert.ok(html.indexOf('inventorySnapshot:pgCountHistorySnapshot(activeType)')<html.indexOf('pgSubmitOrderSave(entry,activeType,isG).catch'));
 });
+
+test('Lunazul: 23 + 24 received by default − 30 = 17 used, with shortages taking priority',()=>{
+  const p={...stoli,name:'Lunazul Blanco'},counts={[p.name]:23};
+  const entry={...one(),items:[{...p,finalOrderQty:2}],inventorySnapshot:H.capture([p],counts,cfg,t)};
+  const r=compare([entry],[],30,p);
+  assert.deepEqual([r.ordered,r.received,r.confirmed,r.used],[24,24,0,17]);
+  assert.equal(compare([{...entry,shortShipped:[p.name]}],[],30,p).received,0);
+});
+
+test('supplier outage excludes only matching order dates and products; explicit deliveries win',()=>{
+  const orders=[one()],periods=new Map([[H.id(stoli),{start:t,end:t+86400000}]]);
+  const calc=journal=>H.compare(orders,stoli,{},journal,H.timeline(orders,stoli,{},journal)[0],H.value(stoli,{'Stoli Vodka':70},{}),end,[stoli],cfg,H.prepare(orders,journal,[stoli],cfg,periods));
+  assert.equal(calc([]).ordered,24);
+  assert.equal(calc([]).received,0);
+  assert.equal(calc([receipt(6)]).received,6);
+  assert.equal(H.excluded(one(),{productId:'rum'},periods),false);
+  orders.push(order('next',t+86400000,{},one().items));
+  assert.equal(calc([]).received,24);
+  assert.equal(calc([receipt(6)]).received,30);
+});
