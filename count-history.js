@@ -60,11 +60,17 @@
     return result;
   }
   function latestReceipts(journal){var map=new Map();(journal||[]).filter(function(e){return e.kind==='receipt';}).forEach(function(e){var k=e.orderKey+'|'+e.vendor+'|'+(e.batchId||'initial'),old=map.get(k);if(!old||e.savedAt>old.savedAt||e.savedAt===old.savedAt&&e.id>old.id)map.set(k,e);});return map;}
+  function placedAt(e){return e.inventorySnapshot?Date.parse(e.inventorySnapshot.at):time(e);}
+  function excluded(e,line,periods){
+    if((e.shortShipped||[]).indexOf(line.productName)>=0)return true;
+    var period=periods&&periods.get(line.productId),at=placedAt(e);
+    return !!period&&at>=period.start&&at<period.end;
+  }
   // Build purchase lines once per history/catalog revision, not once per product or keystroke.
-  function prepare(history,journal,products,config){
+  function prepare(history,journal,products,config,periods){
     var receipts=latestReceipts(journal),confirmed=new Set();
     receipts.forEach(function(r){confirmed.add(r.orderKey+'|'+r.vendor);});
-    return {receipts:receipts,orders:historyRows(history).map(function(e){return {entry:e,placed:e.inventorySnapshot?Date.parse(e.inventorySnapshot.at):time(e),vendors:Array.from(new Set((e.items||[]).map(function(i){return i.dist;}))).map(function(vendor){return {vendor:vendor,receipt:confirmed.has(orderKey(e)+'|'+vendor),lines:vendorLines(e,vendor,products,config)};})};})};
+    return {periods:periods,receipts:receipts,orders:historyRows(history).map(function(e){return {entry:e,placed:placedAt(e),vendors:Array.from(new Set((e.items||[]).map(function(i){return i.dist;}))).map(function(vendor){return {vendor:vendor,receipt:confirmed.has(orderKey(e)+'|'+vendor),lines:vendorLines(e,vendor,products,config)};})};})};
   }
   function compare(history,p,cfg,journal,previous,current,at,products,config,prepared){
     if(!previous||!current)return null;var end=Number(at),start=previous.at,m=current.metric;
@@ -75,15 +81,15 @@
       row.vendors.forEach(function(group){var vendor=group.vendor,receipt=group.receipt,lines=group.lines;
         var relevant=lines.filter(function(x){return matches(x,p);});
         if(placed>=start&&placed<end)relevant.forEach(function(x){if(x.metric.identity!==m.identity)unknown=true;else orderedTotal+=x.quantity;});
-        if(!receipt&&placed>=start&&placed<end){relevant.forEach(function(x){if(x.metric.identity!==m.identity)unknown=true;else if((e.shortShipped||[]).indexOf(x.productName)<0)assumed+=x.quantity;});
+        if(!receipt&&placed>=start&&placed<end){relevant.forEach(function(x){if(x.metric.identity!==m.identity)unknown=true;else if(!excluded(e,x,prepared.periods))assumed+=x.quantity;});
           (e.items||[]).filter(function(x){return x.dist===vendor&&matches(x,p);}).forEach(function(x){if(!ordered(x,p,cfg))unknown=true;});}
       });
     });
     receipts.forEach(function(receipt){var received=Date.parse(receipt.receivedAt);if(received<start||received>=end)return;(receipt.lines||[]).filter(function(x){return matches(x,p);}).forEach(function(x){if(x.metric.identity!==m.identity)unknown=true;else confirmed+=x.quantity;});});
     if(unknown)return {unavailable:'Package details are missing or changed. Usage cannot be compared safely.'};
     var used=previous.quantity+confirmed+assumed-current.quantity,days=(end-start)/DAY;
-    return {before:previous.quantity,after:current.quantity,ordered:orderedTotal,received:confirmed,assumed:assumed,used:used,days:days,perDay:days>=1?used/days:null,estimated:assumed>0||legacy,legacy:legacy,negative:used<-.000001,metric:m};
+    return {before:previous.quantity,after:current.quantity,ordered:orderedTotal,received:confirmed+assumed,confirmed:confirmed,assumed:assumed,used:used,days:days,perDay:days>=1?used/days:null,estimated:assumed>0||legacy,legacy:legacy,negative:used<-.000001,metric:m};
   }
   function validateReceipt(e){if(!e.orderKey||!e.vendor||!Number.isFinite(Date.parse(e.receivedAt))||Date.parse(e.receivedAt)>Date.now()+60000)throw new Error('Choose a valid delivery date and time.');if(!e.lines.length)throw new Error('No delivery items.');e.lines.forEach(function(x){if(number(x.quantity)===null||!x.metric||!x.productId)throw new Error('Enter a nonnegative received quantity for every item.');});return e;}
-  return {VERSION:VERSION,number:number,key:key,id:id,matches:matches,orderKey:orderKey,time:time,metric:metric,value:value,capture:capture,timeline:timeline,ordered:ordered,vendorLines:vendorLines,latestReceipts:latestReceipts,prepare:prepare,compare:compare,validateReceipt:validateReceipt};
+  return {excluded:excluded,VERSION:VERSION,number:number,key:key,id:id,matches:matches,orderKey:orderKey,time:time,metric:metric,value:value,capture:capture,timeline:timeline,ordered:ordered,vendorLines:vendorLines,latestReceipts:latestReceipts,prepare:prepare,compare:compare,validateReceipt:validateReceipt};
 });
