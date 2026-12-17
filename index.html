@@ -2068,7 +2068,17 @@ function pgClearProductCounts(type){
   });
   S.counts=nc;lsSet("sbb-counts",nc);schedulePush(nc);
 }
+// Simply opening a workspace can create a blank draft weeks before counting.
+function pgRefreshBlankProfile(type){
+  var drafts=pgDrafts(),record=drafts[type];
+  if(!record||pgDraftHasMeaningfulWork(type))return;
+  var next=pgCurrentSeasonalSnapshot(),prior=record.seasonalProfile;
+  if(prior&&prior.name===next.name&&prior.percentageMultiplier===next.percentageMultiplier)return;
+  record.seasonalProfile=next;
+  lsSet(PG_DRAFT_KEY,drafts);
+}
 function pgStartSession(type){
+  pgRefreshBlankProfile(type);
   var s=pgSession(),today=pgTodayKey();
   if(!s[type]||s[type].date!==today){
     // A genuinely new daily count starts blank.
@@ -2084,6 +2094,7 @@ function pgStartSession(type){
 }
 function pgTouch(type,name){
   var s=pgSession(),today=pgTodayKey();
+  if(!s[type]||!s[type].touched||!s[type].touched.length)pgRefreshBlankProfile(type);
   if(!s[type]||s[type].date!==today){
     s[type]={id:pgDraftRecord(type,true).id,date:today,started:true,touched:[]};
   }
@@ -2385,7 +2396,7 @@ function pgSettingsRow(icon,title,subtitle,action,options){
   return '<button type="button" class="pg-settings-row'+(options.danger?' danger':'')+'" data-settings-action="'+pgEsc(action)+'"><span class="pg-settings-icon" aria-hidden="true">'+icon+'</span><div><strong>'+pgEsc(title)+'</strong><small>'+pgEsc(subtitle)+'</small></div><b aria-hidden="true">›</b></button>';
 }
 function pgOpenSettings(){
-  var properties=pgAuthorizedProperties(),seasonal=window.POURGRID_EFFECTIVE_SEASONAL||{},groups=[];
+  var properties=pgAuthorizedProperties(),seasonal=window.PourGridSeasonal?window.PourGridSeasonal.current():{},groups=[];
   groups.push('<section class="pg-settings-group"><strong>Property</strong><div>'+pgSettingsRow("▦","Items & vendors","Catalog, package sizes, and suppliers","items")+(properties.length>1?pgSettingsRow("⌂","Switch property",properties.length+" properties available","property"):"")+'</div></section>');
   groups.push('<section class="pg-settings-group"><strong>Ordering</strong><div>'+pgSettingsRow("◫","Seasonal Profiles",(seasonal.name||"Normal")+" · "+(seasonal.percentage_multiplier||100)+"%","seasonal")+'</div></section>');
   if(window.POURGRID_MANAGE_TEAM)groups.push('<section class="pg-settings-group"><strong>Team & access</strong><div>'+pgSettingsRow("♙","Manage team","Create and manage employee access","team")+'</div></section>');
@@ -2904,7 +2915,9 @@ function rCatCount(cat,prods,isG,unified){
     var tags=d("itags");
     var dt=mk("span","tag");dt.style.background=col.bg;dt.style.color=col.text;dt.style.fontWeight="600";dt.textContent=p.catalogId==="catalog:generic-blue-curacao"?p.dist:p.supplier||p.dist;
     tags.appendChild(dt);
-    ap(tags,ap(mk("span","tag tgg"),"Build to: "+p.buildTo));
+    var profile=pgSeasonalProfileForProduct(p),pct=profile.percentageMultiplier;
+    var target=window.PourGridHistory&&pct!==100?window.PourGridHistory.adjustedBuildTo(p.buildTo,pct):p.buildTo;
+    ap(tags,ap(mk("span","tag tgg"),"Build to: "+target+(pct!==100?" · "+pct+"%":"")));
     if(p.pack>1)ap(tags,ap(mk("span","tag tgg"),"Pack: "+p.pack));
     var pgc=pgPack(p);if(pgc){
       var bt=mk("span","pg-badge");
@@ -3130,8 +3143,8 @@ function rOrderList(prods,dists){
       var info=mk("div","");info.style.flex="1";
       var nm2=d("onm",p.name);
       var metaDiv=mk("div","ometa");
-      metaDiv.textContent="On hand: "+p.onHand+" · Build to: "+p.buildTo;
-      var explanation=mk("div","pg-smart-note");explanation.style.marginTop="6px";explanation.textContent=PourGridVision.orderExplanation(pgVisionProducts([p])[0],Number(p.onHand)||0,(pgPack(p)||{}),0).text;
+      metaDiv.textContent="On hand: "+p.onHand+" · Build to: "+(p.adjustedBuildTo??p.buildTo);
+      var explanation=mk("div","pg-smart-note");explanation.style.marginTop="6px";explanation.textContent=PourGridVision.orderExplanation(pgVisionProducts([Object.assign({},p,{buildTo:p.adjustedBuildTo??p.buildTo})])[0],Number(p.onHand)||0,(pgPack(p)||{}),0).text;
       if(isAdj){
         var adjTag=mk("span","");adjTag.style.cssText="font-size:10px;background:#F59E0B;color:#fff;border-radius:4px;padding:1px 5px;margin-left:6px;font-weight:700;";
         adjTag.textContent=pgManualPurchaseText(p,S.adjustmentMeta[p.name]||{},p.adj);
@@ -3886,8 +3899,8 @@ function rOrderTab(prods,dists,dk,isG){
       var info=mk("div","");info.style.flex="1";
       var nm2=d("onm",p.name);
       var metaDiv=mk("div","ometa");
-      metaDiv.textContent="On hand: "+p.onHand+" \u00b7 Build to: "+p.buildTo;
-      var packConfig=pgPack(p)||{},visionProduct=pgVisionProducts([p])[0],calculation=PourGridVision.orderExplanation(visionProduct,Number(p.onHand)||0,packConfig,0);
+      metaDiv.textContent="On hand: "+p.onHand+" \u00b7 Build to: "+(p.adjustedBuildTo??p.buildTo);
+      var packConfig=pgPack(p)||{},visionProduct=pgVisionProducts([Object.assign({},p,{buildTo:p.adjustedBuildTo??p.buildTo})])[0],calculation=PourGridVision.orderExplanation(visionProduct,Number(p.onHand)||0,packConfig,0);
       var disclosure=mk("div","pg-order-disclosure"),disclosureId="pg-order-why-"+(isG?"mer":"bar")+"-"+dist.replace(/[^a-z0-9]+/gi,"-").toLowerCase()+"-"+i;
       var disclosureToggle=mk("button","pg-order-disclosure-toggle",{type:"button"});
       disclosureToggle.setAttribute("aria-expanded","false");disclosureToggle.setAttribute("aria-controls",disclosureId);disclosureToggle.setAttribute("aria-label","Show order calculation for "+p.name);
@@ -4056,7 +4069,7 @@ function rOrderTab(prods,dists,dk,isG){
     // The direct save is idempotent on this identity, so a draft that never got a session
     // id still gets a persisted one rather than a null the server has to reject.
     var draftIdentity=activeSession.id||(pgDraftRecord(activeType,true)||{}).id||null;
-    var entry={id:Date.now(),draftId:draftIdentity,orderType:activeType,date:new Date().toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"}),time:new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}),note:currentNote,counts:pgWorkflowCountSnapshot(activeType),countDetails:pgHalfCaseCountDetails(activeType),inventorySnapshot:pgCountHistorySnapshot(activeType),items:saveItems,emails:emails,emailStatus:status,seasonalProfile:activeSession.seasonalProfile||pgNormalSeasonalSnapshot(),calculationVersion:"seasonal-build-to-v1.0.0",stoliFreeFlavor:pgStoliFlavor()};
+    var entry={id:Date.now(),draftId:draftIdentity,orderType:activeType,date:new Date().toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"}),time:new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}),note:currentNote,counts:pgWorkflowCountSnapshot(activeType),countDetails:pgHalfCaseCountDetails(activeType),inventorySnapshot:pgCountHistorySnapshot(activeType),items:saveItems,emails:emails,emailStatus:status,seasonalProfile:activeSession.seasonalProfile||(pgDraftRecord(activeType,false)||{}).seasonalProfile||(saveItems[0]||{}).seasonalProfile||pgNormalSeasonalSnapshot(),calculationVersion:"seasonal-build-to-v1.0.0",stoliFreeFlavor:pgStoliFlavor()};
     // Success, History, the deadline stamp, and the count clear all live behind a confirmed
     // server order id. pgSubmitOrderSave rejects on anything less, and reports it visibly.
     pgSubmitOrderSave(entry,activeType,isG).catch(function(){});

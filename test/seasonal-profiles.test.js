@@ -16,3 +16,30 @@ test('local Seasonal Profiles are scoped to the active property',async()=>{const
 test('Seasonal Profiles stays accessible through Settings without injecting a Home card',()=>{assert.match(seasonal,/g\.pgOpenSeasonalProfiles=open/);assert.doesNotMatch(seasonal,/pgSeasonalTrigger|pg-home-body/);assert.match(html,/pgSettingsRow\("◫","Seasonal Profiles",[\s\S]*,"seasonal"\)/);assert.match(html,/window\.pgOpenSeasonalProfiles/);});
 test('Profit Lab analytics refuses to manufacture an offseason suggestion',()=>{const result=api().analyze([]);assert.equal(result.suggestedOffseasonPercentage,null);assert.match(result.suggestionReason,/will not manufacture/i);});
 test('seasonal list union is wrapped before deterministic ordering',()=>{const repair=fs.readFileSync('supabase/migrations/202608230002_seasonal_list_order_repair.sql','utf8');assert.match(repair,/from \([\s\S]*union all[\s\S]*\)q order by q\.is_effective desc,q\.name/);assert.doesNotMatch(repair,/insert into|update public\.seasonal_profiles|delete from|truncate/i);});
+
+test('Sapphire holiday weeks use St Thomas midnight offline, replace rather than stack, and expire',()=>{
+  const h=localSeasonal(),w=h.window;
+  w.PG_PROPERTY={locationName:'Sapphire Beach Bar',seedCatalog:'sapphire-v12'};
+  const prefix=w.POURGRID_AUTH_CONTEXT.locationId;
+  h.values.set('pourgrid-seasonal-profiles-'+prefix,JSON.stringify([{profile_type:'Custom',name:'Custom',percentage_multiplier:110,status:'active',is_effective:true}]));
+  const original=Date.now;
+  try{
+    const pct=stamp=>{Date.now=()=>Date.parse(stamp+'Z');return w.PourGridSeasonal.effective().percentageMultiplier};
+    assert.equal(pct('2026-12-19T03:59'),110);
+    assert.equal(pct('2026-12-19T04:00'),135);
+    const pinned=w.PourGridSeasonal.effective();
+    assert.equal(pct('2026-12-26T03:59'),135);
+    assert.equal(pct('2026-12-26T04:00'),150);
+    assert.equal(pinned.percentageMultiplier,135);
+    assert.equal(pct('2027-01-02T04:00'),120);
+    assert.equal(pct('2027-01-09T04:00'),110);
+    w.PG_PROPERTY.locationName='Another bar';
+    assert.equal(pct('2026-12-27T12:00'),110);
+    w.PG_PROPERTY.locationName='Sapphire Beach Bar';
+    h.values.set('pourgrid-seasonal-holiday-2026-'+prefix,'off');
+    assert.equal(pct('2026-12-27T12:00'),110);
+    h.values.set('pourgrid-seasonal-profiles-'+prefix,JSON.stringify([{profile_type:'Custom',percentage_multiplier:125,status:'scheduled',start_date:'2026-12-27',end_date:'2026-12-28',is_effective:false}]));
+    assert.equal(pct('2026-12-27T12:00'),125);
+    assert.equal(pct('2026-12-29T04:00'),100);
+  }finally{Date.now=original}
+});
