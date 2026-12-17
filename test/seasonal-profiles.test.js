@@ -10,7 +10,7 @@ test('authorized APIs support Normal Offseason Peak event and Custom lifecycle',
 test('profiles use the fixed picker and explicit confirmed save workflow',()=>{for(const type of ['Normal','Offseason','Peak season','Event week','Custom'])assert.match(seasonal,new RegExp(type));assert.match(seasonal,/role="radiogroup"/);assert.match(seasonal,/type="range" min="50" max="150" step="5"/);assert.match(seasonal,/Save & Activate/);assert.match(seasonal,/Save & Schedule/);assert.match(seasonal,/Restore Normal 100%/);assert.match(seasonal,/if\(!s\.confirm\)/);assert.doesNotMatch(seasonal,/New inactive profile|Create inactive profile|pgSeasonalName|pgSeasonalPct|textarea/);});
 test('drafts pin profile snapshots and saved history retains base and adjusted targets',()=>{assert.match(html,/seasonalProfile:pgCurrentSeasonalSnapshot\(\)/);assert.match(html,/record&&!record\.seasonalProfile[\s\S]*pgNormalSeasonalSnapshot/);assert.match(html,/baseBuildTo:p\.buildTo,adjustedBuildTo:adjusted,seasonalProfile:profile/);assert.match(html,/seasonalProfile:activeSession\.seasonalProfile/);assert.match(html,/calculationVersion:"seasonal-build-to-v1\.0\.0"/);});
 test('database lifecycle is tenant scoped audited scheduled and overlap safe',()=>{assert.match(sql,/percentage_multiplier between 50 and 150/);assert.match(sql,/created_by uuid/);assert.match(sql,/updated_by uuid/);assert.match(sql,/activated_by uuid/);assert.match(managerSql,/has_location_role\(p_organization,p_location,array\['administrator','manager'/);assert.match(managerSql,/Location is outside organization/);assert.match(managerSql,/Seasonal Profile dates overlap/);assert.match(managerSql,/pg_advisory_xact_lock/);assert.match(managerSql,/America\/St_Thomas/);});
-test('Normal 100 remains fail-safe and production build publishes seasonal runtime',()=>{assert.match(seasonal,/name:'Normal',profile_type:'Normal',percentage_multiplier:100/);assert.match(build,/'seasonal-profiles\.js'/);assert.match(html,/seasonal-profiles\.js\?v=1/);});
+test('Normal 100 remains fail-safe and production build publishes seasonal runtime',()=>{assert.match(seasonal,/name:'Normal',profile_type:'Normal',percentage_multiplier:100/);assert.match(build,/'seasonal-profiles\.js'/);assert.match(html,/seasonal-profiles\.js\?v=2/);});
 test('Seasonal Profiles remains usable and effective when cloud is unavailable',async()=>{const h=localSeasonal(),result=await h.api.configure({profileType:'Peak season',percentageMultiplier:125,startDate:null,endDate:null,calculationVersion:'seasonal-build-to-v1.0.0'}),rows=await h.api.list(),active=rows.find(row=>row.is_effective);assert.match(result.message,/saved on this phone/);assert.equal(active.profile_type,'Peak season');assert.equal(active.percentage_multiplier,125);assert.equal(h.effective().profile_type,'Peak season');});
 test('local Seasonal Profiles are scoped to the active property',async()=>{const h=localSeasonal();await h.api.configure({profileType:'Offseason',percentageMultiplier:80});h.window.POURGRID_AUTH_CONTEXT={locationId:'22222222-2222-4222-8222-222222222222'};const rows=await h.api.list();assert.equal(rows.length,1);assert.equal(rows[0].profile_type,'Normal');});
 test('Seasonal Profiles stays accessible through Settings without injecting a Home card',()=>{assert.match(seasonal,/g\.pgOpenSeasonalProfiles=open/);assert.doesNotMatch(seasonal,/pgSeasonalTrigger|pg-home-body/);assert.match(html,/pgSettingsRow\("◫","Seasonal Profiles",[\s\S]*,"seasonal"\)/);assert.match(html,/window\.pgOpenSeasonalProfiles/);});
@@ -26,12 +26,18 @@ test('Sapphire holiday weeks use St Thomas midnight offline, replace rather than
   try{
     const pct=stamp=>{Date.now=()=>Date.parse(stamp+'Z');return w.PourGridSeasonal.effective().percentageMultiplier};
     assert.equal(pct('2026-12-19T03:59'),110);
-    assert.equal(pct('2026-12-19T04:00'),135);
+    assert.equal(pct('2026-12-19T04:00'),150);
     const pinned=w.PourGridSeasonal.effective();
-    assert.equal(pct('2026-12-26T03:59'),135);
-    assert.equal(pct('2026-12-26T04:00'),150);
-    assert.equal(pinned.percentageMultiplier,135);
-    assert.equal(pct('2027-01-02T04:00'),120);
+    assert.equal(pct('2026-12-26T03:59'),150);
+    assert.equal(pct('2026-12-26T04:00'),175);
+    const nye=w.PourGridSeasonal.effective(),math=api();
+    assert.equal(math.adjustedBuildTo(125,nye.percentageMultiplier,nye),219);
+    assert.equal(math.adjustedBuildTo(0,175,nye),0);
+    assert.throws(()=>math.adjustedBuildTo(100,175));
+    assert.throws(()=>math.adjustedBuildTo(100,175,pinned));
+    assert.throws(()=>math.adjustedBuildTo(100,180,nye));
+    assert.equal(pinned.percentageMultiplier,150);
+    assert.equal(pct('2027-01-02T04:00'),135);
     assert.equal(pct('2027-01-09T04:00'),110);
     w.PG_PROPERTY.locationName='Another bar';
     assert.equal(pct('2026-12-27T12:00'),110);
