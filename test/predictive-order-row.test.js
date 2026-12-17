@@ -170,7 +170,7 @@ test('the order row asks for a suggestion and renders it beside the count',()=>{
   const assembly=/ap\(info,nm2,metaDiv,rPredictiveSuggestion\(p,pgPredictiveSuggestion\(p\)\),disclosure\);/;
   assert.match(html,assembly);
   const at=html.search(assembly),
-        meta=html.indexOf('metaDiv.textContent="On hand: "+p.onHand+" \\u00b7 Build to: "+p.buildTo;'),
+        meta=html.indexOf('metaDiv.textContent="On hand: "+p.onHand+" \\u00b7 Build to: "+(p.adjustedBuildTo??p.buildTo);'),
         stepper=html.indexOf('var qtyWrap=mk("div","pg-order-quantity");',at);
   assert.notEqual(meta,-1);
   assert.ok(meta<at&&at<stepper,`meta ${meta} < call ${at} < stepper ${stepper}`);
