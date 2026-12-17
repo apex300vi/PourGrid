@@ -22,7 +22,9 @@ function analyze(rows,journal){
   if(!cycles.length&&!excluded.length)excluded.push({reason:'A count snapshot or its package details were not recorded.'});
   return {calculationVersion:'profit-history-v2.0.0',normalizationVersion:VERSION,ordersConsidered:orders.length,usableCycles:cycles.length,excludedCycles:excluded.length,excluded:excluded,confidence:'Low',historicalEvidence:{productObservations:cycles.length,robustDailyMedian:null},suggestedOffseasonPercentage:null,suggestionReason:'A location-wide percentage cannot be derived by mixing different products and units.',cycles:cycles};
 }
-function adjustedBuildTo(base,multiplier,options){var value=finite(base),pct=finite(multiplier);if(value===null||pct===null||pct<50||pct>150)throw new Error('Build-to and multiplier must be valid');if(value===0)return 0;var raw=value*pct/100,pack=finite(options?.packageSize)||1;if(options?.caseOnly)return Math.ceil(raw/pack)*pack;return Math.ceil(raw);}
+function adjustedBuildTo(base,multiplier,options){var value=finite(base),pct=finite(multiplier);// A pinned Sapphire NYE draft must still calculate after the week ends.
+var nye=pct===175&&options?.holidayWeek==='2026-12-26';
+if(value===null||pct===null||pct<50||(pct>150&&!nye))throw new Error('Build-to and multiplier must be valid');if(value===0)return 0;var raw=value*pct/100,pack=finite(options?.packageSize)||1;if(options?.caseOnly)return Math.ceil(raw/pack)*pack;return Math.ceil(raw);}
 function mergeDurably(rows){if(!Array.isArray(rows)||typeof global.pgLocalHistory!=='function'||typeof global.pgMergeHistory!=='function'||typeof global.pgWriteLocalHistory!=='function')return rows;var merged=global.pgMergeHistory(rows,global.pgLocalHistory());global.pgWriteLocalHistory(merged);return merged;}
 function installDurableHistory(){if(typeof global.loadHist!=='function'||global.loadHist._pourgridDurable)return;var original=global.loadHist,wrapped=async function(){return mergeDurably(await original())};wrapped._pourgridDurable=true;global.loadHist=wrapped;}
 if(typeof setTimeout==='function')setTimeout(installDurableHistory,0);

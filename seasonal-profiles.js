@@ -10,13 +10,13 @@ function applyLocal(input){var rows=readProfiles().map(function(row){return Obje
 async function syncPending(){var input=readPending(),api=remoteApi(),configure=api&&(api.configure||api.save);if(!input||typeof configure!=='function')throw new Error('Cloud unavailable');var result=await configure.call(api,input),rows=await api.list();writeProfiles(rows);writePending(null);return result}
 async function listProfiles(){var pending=readPending(),local=readProfiles(),api=remoteApi();if(pending){syncPending().catch(function(){});return local}if(!api||typeof api.list!=='function')return local;try{var rows=await api.list();return writeProfiles(rows&&rows.length?rows:local)}catch(e){return local}}
 async function saveProfile(input){var rows=applyLocal(input);writePending(input);g.POURGRID_EFFECTIVE_SEASONAL=resolve(rows);try{return await syncPending()}catch(e){return {message:(input.profileType||'Profile')+' saved on this phone'}}}
-function esc(v){var n=document.createElement('span');n.textContent=String(v==null?'':v);return n.innerHTML}function allowed(){var c=g.POURGRID_AUTH_CONTEXT&&g.POURGRID_AUTH_CONTEXT.capabilities||{};return !!(c.admin||c.manage)}function snapshot(p){p=p||NORMAL;return Object.freeze({id:p.id||null,name:p.name||'Normal',profileType:p.profile_type||'Normal',percentageMultiplier:Number(p.percentage_multiplier)||100,calculationVersion:p.calculation_version||NORMAL.calculation_version,pinnedAt:new Date().toISOString()})}
+function esc(v){var n=document.createElement('span');n.textContent=String(v==null?'':v);return n.innerHTML}function allowed(){var c=g.POURGRID_AUTH_CONTEXT&&g.POURGRID_AUTH_CONTEXT.capabilities||{};return !!(c.admin||c.manage)}function snapshot(p){p=p||NORMAL;return Object.freeze({id:p.id||null,name:p.name||'Normal',profileType:p.profile_type||'Normal',percentageMultiplier:Number(p.percentage_multiplier)||100,holidayWeek:p.holiday?p.start_date:null,calculationVersion:p.calculation_version||NORMAL.calculation_version,pinnedAt:new Date().toISOString()})}
 // St. Thomas stays on AST (UTC-4) year-round. Avoid Intl work on each product.
 function today(){return new Date(Date.now()-4*3600000).toISOString().slice(0,10)}
 var weeks=[
-  {start:'2026-12-19',end:'2026-12-25',label:'Dec 19–25',name:'Full Moon & Christmas',pct:135},
-  {start:'2026-12-26',end:'2027-01-01',label:'Dec 26–Jan 1',name:'New Year’s Eve',pct:150},
-  {start:'2027-01-02',end:'2027-01-08',label:'Jan 2–8',name:'New Year week',pct:120}
+  {start:'2026-12-19',end:'2026-12-25',label:'Dec 19–25',name:'Full Moon & Christmas',pct:150},
+  {start:'2026-12-26',end:'2027-01-01',label:'Dec 26–Jan 1',name:'New Year’s Eve',pct:175},
+  {start:'2027-01-02',end:'2027-01-08',label:'Jan 2–8',name:'New Year week',pct:135}
 ];
 function sapphire(){
   var property=g.PG_PROPERTY||g.POURGRID_AUTH_CONTEXT||{};
