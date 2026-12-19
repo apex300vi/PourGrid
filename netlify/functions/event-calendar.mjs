@@ -26,22 +26,33 @@ export async function schedule(request,authorize=member,openStore=getStore){
   if(!token)return reply(401);
   const input=await request.json().catch(()=>null);
   const {org,location,action,revision,rows}=input||{};
-  if(typeof org!=='string'||typeof location!=='string'||!uuid.test(org)||!uuid.test(location)||!['read','save'].includes(action))return reply(400);
-  const write=action==='save';
+  if(typeof org!=='string'||typeof location!=='string'||!uuid.test(org)||!uuid.test(location)||!['read','save','delivery'].includes(action))return reply(400);
+  const write=action==='save',delivery=action==='delivery';
+  const {orderKey,vendor,productId,status}=input;
+  if(delivery&&(![orderKey,vendor,productId].every(v=>typeof v==='string'&&v.trim()&&v.length<=200&&!/[|\x00-\x1f]/.test(v))||
+    !['missing','unknown','assume'].includes(status)))return reply(400);
   if(write&&(!Array.isArray(rows)||rows.length>150||!rows.every(valid)||new Set(rows.map(e=>e.date)).size!==rows.length||
     !(revision===null||typeof revision==='string'&&revision.length>0&&revision.length<256)))return reply(400);
   try{
-    if(!await authorize(token,org,location,write))return reply(403);
+    if(!await authorize(token,org,location,write||delivery))return reply(403);
     const store=openStore({name:process.env.CONTEXT==='production'?'event-calendar':'event-calendar-preview',consistency:'strong'});
     const key=org+'/'+location;
-    if(write){
-      const clean=rows.map(({date,kind,pct})=>({date,kind,pct})).sort((a,b)=>a.date.localeCompare(b.date));
-      const result=await store.setJSON(key,{rows:clean,paused:input.paused===true},revision===null?{onlyIfNew:true}:{onlyIfMatch:revision});
+    if(write||delivery){
+      const old=await store.getWithMetadata(key,{type:'json'});
+      if((old?.etag??null)!==revision||old&&!old.etag)return reply(409);
+      let exceptions=old?.data.exceptions||[];
+      if(delivery){
+        exceptions=exceptions.filter(e=>e.orderKey!==orderKey||e.vendor!==vendor||e.productId!==productId);
+        exceptions.push({orderKey,vendor,productId,status});
+      }
+      const next=delivery?{rows:old?.data.rows||[],paused:old?.data.paused===true}:null;
+      const clean=delivery?next.rows:rows.map(({date,kind,pct})=>({date,kind,pct})).sort((a,b)=>a.date.localeCompare(b.date));
+      const result=await store.setJSON(key,{rows:clean,paused:delivery?next.paused:input.paused===true,exceptions},revision===null?{onlyIfNew:true}:{onlyIfMatch:revision});
       if(!result.modified)return reply(409);
     }
     const doc=await store.getWithMetadata(key,{type:'json'});
     if(doc&&!doc.etag)return reply(503);
-    return reply(200,{revision:doc?.etag??null,rows:doc?.data.rows??[],paused:doc?.data.paused===true});
+    return reply(200,{revision:doc?.etag??null,rows:doc?.data.rows??[],paused:doc?.data.paused===true,...(doc?.data.exceptions?.length?{exceptions:doc.data.exceptions}:{})});
   }catch{return reply(503)}
 }
 export default request=>schedule(request);

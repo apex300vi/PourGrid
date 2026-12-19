@@ -29,11 +29,16 @@ function shortages(events){
   events.forEach(function(e){if(e.kind==='shortagePeriod')apply(e.productId,e.from,e.through);});
   return periods;
 }
+g.pgDeliveryChanged=function(){
+  historyMemo=null;
+  if(g.PG_PREDICTIVE_CACHE)g.PG_PREDICTIVE_CACHE.entries={};
+  refresh();
+};
 function memo(){
   var events=journal(),catalog=JSON.stringify(g.PRODUCTS),edits=g.PG_STORE.getItem('pourgrid-product-edits');
   if(!historyMemo||historyMemo.history!==g.S.history||historyMemo.events!==events||historyMemo.store!==g.PG_STORE||historyMemo.catalog!==catalog||historyMemo.edits!==edits){
     var configs=new Map();g.PRODUCTS.forEach(function(p){configs.set(p,cfg(p));});
-    historyMemo={history:g.S.history,events:events,store:g.PG_STORE,catalog:catalog,edits:edits,rows:new Map(),prepared:H.prepare(g.S.history,events,g.PRODUCTS,function(p){return configs.get(p)||cfg(p);},shortages(events))};
+    historyMemo={history:g.S.history,events:events,store:g.PG_STORE,catalog:catalog,edits:edits,rows:new Map(),prepared:H.prepare(g.S.history,events.concat((g.pgDeliveryState?.().exceptions||[]).map(e=>({...e,kind:'deliveryException'}))),g.PRODUCTS,function(p){return configs.get(p)||cfg(p);},shortages(events))};
   }
   return historyMemo;
 }
@@ -69,18 +74,34 @@ g.pgDeliveryReview=function(p){
 };
 function deliveryControls(box,p,start){
   if(!g.pgCanMutateHistory?.())return;
+  var state=g.pgDeliveryState?.();
   (deliveryIndex().get(H.id(p))||[]).filter(x=>!x.locked&&x.at>=start&&x.at<=Date.now()).forEach(function(x){
     var panel=node('details'),missing=x.status==='missing',unknown=x.status==='unknown';
     panel.appendChild(node('summary','pg-ch-button',(missing?'Didn’t arrive':unknown?'Not sure':'Update delivery')+' · '+x.vendor+' · '+date(x.at)));
-    panel.appendChild(node('p','pg-ch-note',amount(x.line.quantity,x.line.metric)+' ordered. Only this item on this device changes. For a partial delivery use Order History.'));
+    var shared=state?.exceptions.find(e=>e.orderKey===x.orderKey&&e.vendor===x.vendor&&e.productId===x.productId);
+    var note=state?.connected?(shared?'Shared with Sapphire.':x.status?'Only on this device.':'Updates shared with Sapphire.'):'Connect schedule in Seasonal Profiles to sync delivery updates.';
+    panel.appendChild(node('p','pg-ch-note',amount(x.line.quantity,x.line.metric)+' ordered. '+note+' For partial deliveries use Order History.'));
+    if(state&&(!state.connected||!state.canEdit)){
+      if(state.connected)panel.appendChild(node('p','pg-ch-note','A manager can update deliveries.'));
+      box.appendChild(panel);return;
+    }
     function option(label,status){
-      panel.appendChild(button(label,function(){
+      panel.appendChild(button(label,async function(){
+        if(state){
+          this.disabled=true;
+          var ok=await g.pgSaveDelivery({orderKey:x.orderKey,vendor:x.vendor,productId:x.productId,status},state.revision);
+          this.disabled=false;
+          if(box.isConnected)fillSummary(box,p);
+          g.toast(ok?'Delivery update shared':'Not saved. Check the latest delivery and try again.');
+          return;
+        }
         try{write({kind:'deliveryException',orderKey:x.orderKey,vendor:x.vendor,productId:x.productId,status,savedAt:new Date().toISOString()});}
         catch(e){g.toast('Could not save delivery update.');return;}
         fillSummary(box,p);
         g.toast(status==='missing'?'Marked not delivered':status==='unknown'?'Usage on hold':'Full delivery assumed');
       }));
     }
+    if(state&&!shared&&(missing||unknown))option('Share this update',x.status);
     if(!missing)option('Didn’t arrive','missing');
     if(!unknown)option('Not sure','unknown');
     if(unknown||missing)option('Undo · assume full delivery','assume');

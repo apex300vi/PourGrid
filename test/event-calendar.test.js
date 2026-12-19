@@ -26,4 +26,15 @@ test('location calendar denies nonmembers and readers cannot write or cross prop
   assert.equal((await call('manager',{...save,revision:'a',rows:[]})).status,200);
   assert.equal((await call('manager',{...save,revision:'a'})).status,409);
   assert.deepEqual((await (await call('reader')).json()).rows,[]);
+  const change={action:'delivery',revision:'b',orderKey:'one',productId:'stoli',vendor:'WI',status:'missing'};
+  assert.equal((await call('reader',change)).status,403);
+  assert.equal((await call('manager',{...change,revision:'a'})).status,409);
+  assert.equal((await call('manager',{...change,status:'bad'})).status,400);
+  assert.equal((await call('manager',change)).status,200);
+  assert.equal((await call('manager',{...save,revision:'b'})).status,200);
+  assert.equal((await (await call('reader')).json()).exceptions[0].status,'missing');
+  const undo=await (await call('manager',{...change,status:'assume'})).json();
+  assert.deepEqual(undo.rows,[event]);
+  assert.equal(undo.exceptions.length,1);
+  assert.equal(undo.exceptions[0].status,'assume');
 });
