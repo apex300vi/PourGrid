@@ -38,3 +38,15 @@ test('location calendar denies nonmembers and readers cannot write or cross prop
   assert.equal(undo.exceptions.length,1);
   assert.equal(undo.exceptions[0].status,'assume');
 });
+
+test('fresh Sapphire device resolves one verified Main location; explicit scope never falls back',async()=>{
+  const {selectCalendarLocation}=await import('../event-connection.mjs');
+  const home={organizationName:'Sapphire Beach Bar',locationName:'Main',locationId:location,organizationId:org,role:'manager'};
+  const other={organizationName:'Other business',locationName:'Main',locationId:org,organizationId:location,role:'manager'};
+  const alternate={...home,locationId:'33333333-3333-4333-8333-333333333333'};
+  assert.equal(selectCalendarLocation({contexts:[home,other]},''),home);
+  assert.equal(selectCalendarLocation({contexts:[home,other]},org),null);
+  assert.equal(selectCalendarLocation({contexts:[home,alternate]},''),null);
+  assert.equal(selectCalendarLocation({contexts:[home,alternate]},location),home);
+  assert.equal(selectCalendarLocation({contexts:[other]},''),null);
+});
