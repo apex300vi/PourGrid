@@ -76,6 +76,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612190001_trusted_order_safeguards.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612190002_trusted_order_readiness.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612190003_pin_shared_season_on_first_count.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612190004_pair_activation.sql
       - name: Run executable database and RLS suite
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/phase3_executable.sql
       - name: Verify Seasonal Profile activation, isolation, and draft pinning
