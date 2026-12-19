@@ -3,6 +3,7 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {getStore} from '@netlify/blobs';
 import {createClient} from '@supabase/supabase-js';
+import {ownerApprovals} from './trusted-device-approvals.mjs';
 
 const cookieName='__Host-pg-calendar-device';
 const hex=/^[a-f0-9]{64}$/;
@@ -19,8 +20,9 @@ export function sameOrigin(request){
 function approvals(env){
   try{const rows=JSON.parse(env.POURGRID_TRUSTED_DEVICES||'{}');return rows&&typeof rows==='object'&&!Array.isArray(rows)?rows:{}}catch{return {}}
 }
-function approval(env,id){
-  const a=Object.hasOwn(approvals(env),id)?approvals(env)[id]:null;
+export function approval(env,id,ownerList=ownerApprovals){
+  const configured=approvals(env),hash=digest("pourgrid-owner-approval-v1:"+id);
+  const a=Object.hasOwn(configured,id)?configured[id]:env.CONTEXT==="production"&&Object.hasOwn(ownerList,hash)?ownerList[hash]:null;
   return a&&typeof a.canEdit==='boolean'&&Number.isFinite(a.claimUntil)?a:null;
 }
 function storeFor(openStore,env){

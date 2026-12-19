@@ -13,6 +13,12 @@ organizations, ordering APIs, accounts, or history.
    `{"<64-lowercase-hex-ID>":{"canEdit":true,"claimUntil":<Unix-millisecond expiration>}}`.
    Use read-only (`canEdit:false`) for viewing or smoke tests. Redeploy the
    project to activate the approval. Use a short claim window.
+   Alternatively, the owner may commit the second SHA-256 hash of the approval ID
+   (hash the UTF-8 string `pourgrid-owner-approval-v1:` followed by the ID) in
+   `netlify/lib/trusted-device-approvals.mjs`. This production-only server list
+   is not a credential; the original device must still possess its random proof.
+   Review the change and publish it. An explicit false environment entry
+   overrides a repository approval. Remove the list entry to revoke it.
 3. The device retries automatically or the operator taps Check approval.
    The server resolves the unique canonical Sapphire home and atomically
    consumes the proof. A random HttpOnly Secure SameSite Strict cookie lasts
