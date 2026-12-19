@@ -30,6 +30,7 @@ export function installCalendar(config,adapter,preferred){
     const result=verified||await loadAuthorization(adapter(client),user,preferred);
     const location=selectCalendarLocation(result,preferred);
     if(!location)return false;
+    if(window.PG_EVENT_API?.trustedDevice)return true;
     const org=location.organizationId,id=location.locationId;
     window.PG_EVENT_API=Object.freeze({org,id,canEdit:['administrator','manager'].includes(location.role),
       async request(change){

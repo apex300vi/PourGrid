@@ -143,7 +143,7 @@ function eventPanel(){
   var api=calendarApi(),doc=shared(),edit=api&&api.canEdit&&doc&&!unavailable;
   var device=g.pgTrustedDevice?.state?.()||{};
   var devicePanel=api?.trustedDevice?'<p>Trusted device · automatic sync</p><button type="button" data-forget-device>Remove this device’s approval</button>':
-    !api&&g.pgTrustedDevice?'<div class="pg-party"><p>Approve once. No PourGrid login. Counting and ordering work while approval is pending.</p>'+
+    g.pgTrustedDevice?'<div class="pg-party"><p>Approve once. No PourGrid login. Counting and ordering work while approval is pending.</p>'+
       (device.id?'<p>Send this approval ID to the PourGrid owner:</p><p style="overflow-wrap:anywhere" data-device-id>'+esc(device.id)+'</p><button type="button" data-copy-device>Copy approval ID</button><button type="button" data-check-device>Check approval</button>':
       '<button type="button" data-start-device>Authorize this device</button>')+
       '<p role="status" data-device-status>'+esc(device.notice||'')+'</p></div>':'';
