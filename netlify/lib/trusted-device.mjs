@@ -58,17 +58,20 @@ export async function trustedDevice(request,openStore=getStore,env=process.env,n
 // The owner can approve the device ID in the site's functions-only settings.
 // The caller cannot choose a tenant. Resolve only the single canonical Sapphire
 // organization and home (Main or exact Sapphire Beach Bar); ambiguity fails shut.
-export async function resolveSapphire(env){
+export async function resolveSapphire(env,makeClient=createClient){
   const key=env.SUPABASE_SERVICE_ROLE_KEY,url=env.POURGRID_SUPABASE_URL;
-  if(!url||!key)return null;
-  const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+  if(!url||!key){console.warn("Trusted calendar: server configuration unavailable");return null;}
+  const admin=makeClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
   const {data:orgs,error:oe}=await admin.from('organizations').select('id,name').ilike('name','Sapphire Beach Bar');
-  if(oe||orgs?.length!==1)return null;
+  if(oe||orgs?.length!==1){console.warn('Trusted calendar: canonical organization lookup '+(oe?'failed':'not unique'));return null;}
   const org=orgs[0].id;
   const {data:locations,error:le}=await admin.from('locations').select('id,name').eq('organization_id',org);
-  if(le)return null;
-  const homes=(locations||[]).filter(l=>['main','sapphire beach bar'].includes(String(l.name).trim().toLowerCase()));
-  if(homes.length!==1||!uuid.test(org)||!uuid.test(homes[0].id))return null;
+  if(le){console.warn('Trusted calendar: location lookup failed');return null;}
+  // The existing production history migration requires exactly one location.
+  // If there is only one location in the exact canonical organization, its
+  // display name is immaterial; never select another org or an ambiguous home.
+  const homes=locations?.length===1?locations:(locations||[]).filter(l=>['main','sapphire beach bar'].includes(String(l.name).trim().toLowerCase()));
+  if(homes.length!==1||!uuid.test(org)||!uuid.test(homes[0].id)){console.warn('Trusted calendar: canonical location missing or ambiguous');return null;}
   return {org,location:homes[0].id};
 }
 const publicState=device=>({trusted:true,org:device.org,location:device.location,canEdit:device.canEdit});
@@ -77,6 +80,7 @@ export async function deviceEndpoint(request,openStore=getStore,env=process.env,
   if(!sameOrigin(request))return reply(403);
   const input=await request.json().catch(()=>null);
   if(!input||!['status','claim','forget'].includes(input.action))return reply(400);
+  let stage='status';
   try{
     const active=await trustedDevice(request,openStore,env,now);
     if(input.action==='status')return reply(200,active?publicState(active):{trusted:false});
@@ -93,15 +97,18 @@ export async function deviceEndpoint(request,openStore=getStore,env=process.env,
     // Possession of a random device-local proof AND the owner's exact approval
     // are required. The displayed SHA256 approval ID is not a credential.
     if(!approved||approved.claimUntil<=now)return reply(403,{trusted:false});
+    stage='device store lookup';
     const store=storeFor(openStore,env);
     if(await store.getWithMetadata(id,{type:'json'}))return reply(409,{trusted:false});
+    stage='canonical location resolution';
     const location=await resolve(env);
     if(!location||!uuid.test(location.org)||!uuid.test(location.location))return reply(503,{trusted:false});
     const secret=randomBytes(32).toString('hex');
     const record={org:location.org,location:location.location,canEdit:approved.canEdit,
       secretHash:digest(secret),createdAt:now,expiresAt:now+lifetime*1000,revoked:false};
+    stage='device store write';
     const saved=await store.setJSON(id,record,{onlyIfNew:true});
     if(!saved.modified)return reply(409,{trusted:false});
     return reply(200,publicState(record),cookie(id+'.'+secret,lifetime));
-  }catch{return reply(503,{trusted:false})}
+  }catch{console.warn('Trusted calendar: '+stage+' failed');return reply(503,{trusted:false})}
 }

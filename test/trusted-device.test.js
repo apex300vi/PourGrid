@@ -93,3 +93,10 @@ test('deploy runtime context chooses canonical production and rejects preview or
   assert.equal(runtimeEnvironment(new Request('https://pourgrid-alpha.netlify.app/api/trusted-device'),{deploy:{context:'production'}},{}).CONTEXT,'deploy-preview');
   assert.equal(runtimeEnvironment(new Request('https://deploy-preview-110--pourgrid.netlify.app/api/trusted-device'),{},{}).CONTEXT,'deploy-preview');
 });
+test('canonical organization resolves one location regardless of display name, rejects ambiguity',async()=>{
+  const {resolveSapphire}=await import('../netlify/lib/trusted-device.mjs');
+  const env={POURGRID_SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'test'};
+  const client=(locations)=>()=>({from:table=>({select:()=>table==='organizations'?{ilike:async()=>({data:[{id:org}]})}:{eq:async()=>({data:locations})}})});
+  assert.deepEqual(await resolveSapphire(env,client([{id:location,name:'Beach Bar'}])),{org,location});
+  assert.equal(await resolveSapphire(env,client([{id:location,name:'Beach Bar'},{id:org,name:'Storage'}])),null);
+});
