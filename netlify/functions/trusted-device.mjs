@@ -1,3 +1,3 @@
-import {deviceEndpoint} from '../lib/trusted-device.mjs';
-export default request=>deviceEndpoint(request);
+import {deviceEndpoint,runtimeEnvironment} from '../lib/trusted-device.mjs';
+export default (request,context)=>deviceEndpoint(request,undefined,runtimeEnvironment(request,context));
 export const config={path:'/api/trusted-device'};

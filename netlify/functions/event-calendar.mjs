@@ -1,6 +1,6 @@
 import {getStore} from '@netlify/blobs';
 import {createClient} from '@supabase/supabase-js';
-import {trustedDevice} from '../lib/trusted-device.mjs';
+import {trustedDevice,runtimeEnvironment} from '../lib/trusted-device.mjs';
 
 const reply=(status,data={})=>Response.json(data,{status,headers:{'cache-control':'private, no-store'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -21,11 +21,11 @@ function valid(row){
     ['Full Moon','Big event'].includes(row.kind)&&[115,125,135,150].includes(row.pct);
 }
 // One versioned calendar document per location. Only a matching revision can replace it.
-export async function schedule(request,authorize=member,openStore=getStore,deviceAuthorize=trustedDevice){
+export async function schedule(request,authorize=member,openStore=getStore,deviceAuthorize=trustedDevice,env=process.env){
   if(request.method!=='POST')return reply(405);
   const token=request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   let device=null;
-  if(!token){try{device=await deviceAuthorize(request,openStore)}catch{return reply(503)}if(!device)return reply(401);}
+  if(!token){try{device=await deviceAuthorize(request,openStore,env)}catch{return reply(503)}if(!device)return reply(401);}
   const input=await request.json().catch(()=>null);
   const {org,location,action,revision,rows}=input||{};
   if(typeof org!=='string'||typeof location!=='string'||!uuid.test(org)||!uuid.test(location)||!['read','save','delivery'].includes(action))return reply(400);
@@ -38,7 +38,7 @@ export async function schedule(request,authorize=member,openStore=getStore,devic
   try{
     if(token?!await authorize(token,org,location,write||delivery):
       device.org!==org||device.location!==location||((write||delivery)&&!device.canEdit))return reply(403);
-    const store=openStore({name:process.env.CONTEXT==='production'?'event-calendar':'event-calendar-preview',consistency:'strong'});
+    const store=openStore({name:env.CONTEXT==='production'?'event-calendar':'event-calendar-preview',consistency:'strong'});
     const key=org+'/'+location;
     if(write||delivery){
       const old=await store.getWithMetadata(key,{type:'json'});
@@ -58,6 +58,6 @@ export async function schedule(request,authorize=member,openStore=getStore,devic
     return reply(200,{revision:doc?.etag??null,rows:doc?.data.rows??[],paused:doc?.data.paused===true,...(doc?.data.exceptions?.length?{exceptions:doc.data.exceptions}:{})});
   }catch{return reply(503)}
 }
-export default request=>schedule(request);
+export default (request,context)=>schedule(request,undefined,undefined,undefined,runtimeEnvironment(request,context));
 export const config={path:'/api/event-calendar'};
 

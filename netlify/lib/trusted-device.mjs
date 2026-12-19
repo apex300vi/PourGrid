@@ -25,6 +25,17 @@ export function approval(env,id,ownerList=ownerApprovals){
   const a=Object.hasOwn(configured,id)?configured[id]:env.CONTEXT==="production"&&Object.hasOwn(ownerList,hash)?ownerList[hash]:null;
   return a&&typeof a.canEdit==='boolean'&&Number.isFinite(a.claimUntil)?a:null;
 }
+// CONTEXT is a build variable and is not guaranteed to be injected into
+// Functions. Prefer Netlify's server-supplied runtime deployment context.
+// Only the actual PourGrid project may use the production owner allowlist.
+export function runtimeEnvironment(request,context,env=process.env){
+  const scope=context?.deploy?.context||env.CONTEXT;
+  const site=context?.site?.id||env.SITE_ID;
+  const productionHost=new URL(request.url).hostname==='pourgrid.netlify.app';
+  const isProduction=(scope==='production'||(!scope&&productionHost))&&
+    (!site||site==='34c05d8a-8d04-4d4e-b13b-9665a208eaca')&&productionHost;
+  return {...env,CONTEXT:isProduction?'production':'deploy-preview'};
+}
 function storeFor(openStore,env){
   return openStore({name:env.CONTEXT==='production'?'trusted-calendar-devices':'trusted-calendar-devices-preview',consistency:'strong'});
 }
