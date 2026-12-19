@@ -228,6 +228,8 @@
         month:stThomasMonth(when),
         counted:counted?countFor(index,product,productKey):null,
         hasCount:counted,
+        excludeDelivery:(entry.shortShipped||[]).some(name=>key(name)===productKey)||
+          !!options.deliveryReview?.has(String(entry.draftId||entry._dbId||entry.id||'')),
         orderedPurchaseUnits:orderedPurchaseUnits(item),
         itemBasis:item?basisFor(Object.assign({},product,{unit:item.unit||product.unit,pack:finite(item.pack)||product.pack}),item.packaging):null,
         source:entry
@@ -247,6 +249,7 @@
     var observations=[],excluded=[];
     for(var i=1;i<log.length;i++){
       var previous=log[i-1],current=log[i],days=(current.at-previous.at)/DAY_MS;
+      if(previous.excludeDelivery){excluded.push("Delivery exception or separate receipt recorded.");continue;}
       if(!previous.hasCount||!current.hasCount){excluded.push("A count snapshot was not recorded for one end of the cycle.");continue;}
       if(!Number.isFinite(days)||days<MIN_CYCLE_DAYS||days>MAX_CYCLE_DAYS){excluded.push("The elapsed period is outside the comparable 1-21 day range.");continue;}
       var before=countToSpace(basis,previous.counted),after=countToSpace(basis,current.counted);
@@ -316,7 +319,7 @@
       var days=(log[i].at-log[i-1].at)/DAY_MS;
       if(days>=MIN_CYCLE_DAYS&&days<=MAX_CYCLE_DAYS)gaps.push(days);
     }
-    log.forEach(function(row){if(row.orderedPurchaseUnits>0)sizes.push(row.orderedPurchaseUnits);});
+    log.forEach(function(row){if(!row.excludeDelivery&&row.orderedPurchaseUnits>0)sizes.push(row.orderedPurchaseUnits);});
     var gap=median(gaps);
     return {
       medianDays:gap===null?null:Math.round(gap),
@@ -388,6 +391,7 @@
           onHandSpace:onHandSpace,
           buildToSpace:buildToSpace,
           observations:observations.length,
+          lastComparableAt:observations.length?observations[observations.length-1].at:null,
           cyclesSeen:log.length,
           excludedCycles:usage.excluded.length,
           seasonal:seasonal,

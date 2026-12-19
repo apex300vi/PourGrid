@@ -413,3 +413,13 @@ test('production build publishes the predictive ordering asset',()=>{
   const build=fs.readFileSync(path.join(__dirname,'..','scripts','build-static.mjs'),'utf8');
   assert.match(build,/['"]predictive-ordering\.js['"]/);
 });
+
+test('an undelivered or uncertain shipment cannot inflate projected usage',()=>{
+  const rows=history(Array.from({length:8},(_,i)=>({count:20,ordered:i===3?40:1})));
+  rows[4].shortShipped=[CASE_SPIRIT.name];
+  const options={now:AUGUST,onHand:20};
+  const a=Predictive.suggest(rows,CASE_SPIRIT,options);
+  assert.equal(a.observations,6);assert.ok(a.projectedWeeklyUnits>10&&a.projectedWeeklyUnits<13);
+  rows[4].shortShipped=[];
+  assert.equal(Predictive.suggest(rows,CASE_SPIRIT,{...options,deliveryReview:new Set([String(rows[4].id)])}).observations,6);
+});
