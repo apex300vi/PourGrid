@@ -1,9 +1,11 @@
+import {clearOnce,unfinished,snapshot} from './trusted-cleanup.mjs';
 // Pending proof is random and stays on this device; the owner sees only its
 // one-way approval ID. After approval, the server issues an HttpOnly cookie.
 const pendingKey='pourgrid-device-pending-v1',scopeKey='pourgrid-trusted-calendar-scope-v1';
 const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 const valid=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 export function installTrustedDevice(){
+  const atLaunch=window.PG_STORE?snapshot(window):null;
   let pending=null,working=null,active=null,notice='',historyApi=null;
   try{const p=JSON.parse(localStorage.getItem(pendingKey)||'null');if(valid(p?.proof)&&valid(p?.id))pending=p}catch{}
   const tell=()=>window.dispatchEvent(new CustomEvent('pourgrid:device-state'));
@@ -19,8 +21,19 @@ export function installTrustedDevice(){
     if(!doc?.trusted||!doc.org||!doc.location||
       (p.id&&p.id!=='local-sapphire'&&p.id!==doc.location))return false;
     if(typeof window.pgDraftHasMeaningfulWork==='function'){
-      const localWork=!!window.pgPendingOrderSaves?.().length||['bar','merchants'].some(type=>window.pgDraftHasMeaningfulWork(type));
-      post('/api/trusted-order',{action:'status',args:{localWork}}).then(({data})=>{
+      const before=snapshot(window);
+      const status=receipt=>post('/api/trusted-order',{action:'status',args:{
+        localWork:unfinished(window),receipt,
+        synced:['bar','merchants'].every(t=>window.pgManagedOrders?.status(t)?.status==='synced')
+      }});
+      status(null).then(async({data})=>{
+        if(active?.org!==doc.org||active.id!==doc.location||!data?.mapped)return;
+        if(data.cleanup){
+          if(before!==atLaunch&&!localStorage.getItem("pg-inactive-draft-"+data.cleanup+"-done"))return;
+          const receipt=clearOnce(window,data,before);
+          if(!receipt)return;
+          data=(await status(receipt)).data;
+        }
         if(active?.org===doc.org&&active.id===doc.location&&data?.mapped)window.pgOrderCheckin?.(doc,data,post);
       }).catch(()=>{});
     }
