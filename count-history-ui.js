@@ -2,7 +2,7 @@
 'use strict';
 var H=g.PourGridCountHistory,KEY='pourgrid-count-journal-v1',cache=null,cacheStore=null,storageProblem=false;
 function journal(){if(cacheStore!==g.PG_STORE){cache=null;storageProblem=false;cacheStore=g.PG_STORE;}if(cache)return cache;try{var rows=JSON.parse(g.PG_STORE.getItem(KEY)||'[]');if(!Array.isArray(rows))throw new Error('Invalid count journal');cache=rows;}catch(e){cache=[];storageProblem=true;}return cache;}
-function write(event){var next=journal().concat([event]),raw=JSON.stringify(next);if(storageProblem)throw new Error('Previous count history could not be read; nothing was overwritten.');g.PG_STORE.setItem(KEY,raw);if(g.PG_STORE.getItem(KEY)!==raw)throw new Error('Storage verification failed');cache=next;return event;}
+function write(event){var next=journal().concat([event]),raw=JSON.stringify(next);if(storageProblem)throw new Error('Previous count history could not be read; nothing was overwritten.');g.PG_STORE.setItem(KEY,raw);if(g.PG_STORE.getItem(KEY)!==raw)throw new Error('Storage verification failed');cache=next;if(g.PG_PREDICTIVE_CACHE)g.PG_PREDICTIVE_CACHE.entries={};return event;}
 function uid(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);}
 function node(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function button(text,action){var b=node('button','pg-ch-button',text);b.type='button';b.onclick=action;return b;}
@@ -43,7 +43,51 @@ function comparison(p,previous,value,at){return H.compare(g.S.history,p,cfg(p),j
 function styles(){if(document.getElementById('pgCountHistoryStyles'))return;var s=node('style');s.id='pgCountHistoryStyles';s.textContent='.pg-ch-summary{margin-top:14px;padding:12px;border:1px solid #67cce333;border-radius:14px;background:#071f2b;color:var(--text,#e8f5f9);font-size:12px;line-height:1.6}.pg-ch-summary strong{color:#78d6eb}.pg-ch-button{box-sizing:border-box;min-height:44px;padding:10px 14px;border:1px solid #7bc9df44;border-radius:12px;background:#173747;color:#dcf5fb;font:inherit;font-weight:700;cursor:pointer}.pg-ch-summary .pg-ch-button{margin-top:8px;width:100%;text-align:left}.pg-ch-note{font-size:12px;line-height:1.5;color:#a9bec8;margin:8px 0}.pg-ch-card{padding:14px;border:1px solid #7bc9df33;border-radius:16px;background:#0a2230;margin:12px 0;color:#e7f4f8}.pg-ch-card h4{margin:0 0 8px}.pg-ch-dl{margin:10px 0}.pg-ch-dl div{display:flex;justify-content:space-between;gap:12px;padding:5px 0}.pg-ch-dl dt{color:#a9bec8}.pg-ch-dl dd{margin:0;text-align:right;font-weight:700}.pg-ch-usage{font-size:18px;font-weight:800;color:#78dfc4}.pg-ch-warning{color:#f7ce7b;font-size:13px;line-height:1.5}.pg-ch-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.pg-ch-actions>*{flex:1}.pg-ch-form{display:grid;gap:12px}.pg-ch-form label{display:grid;gap:6px;font-size:13px}.pg-ch-form input,.pg-ch-form select,.pg-ch-search{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:10px;border:1px solid #7bc9df44;border-radius:10px;background:#071923;color:#e7f4f8;font:inherit;color-scheme:dark}.pg-ch-result{color:#ffafa8;font-size:13px}.pg-ch-list{display:grid;gap:9px;margin:14px 0}.pg-ch-list button{text-align:left;width:100%}.pg-ch-count-save{margin:12px 16px;width:calc(100% - 32px)}.pg-ch-ledger{padding:14px 16px 110px}.pg-ch-sheet{padding-bottom:20px}.pg-ch-sheet .pg-ch-card{font-size:14px}.pg-ch-sheet>*{max-width:100%;overflow-wrap:anywhere}';document.head.appendChild(s);}
 function sheet(title,note){styles();g.s4Sheet(title,note,'');var body=document.getElementById('s4SheetBody'),wrap=node('div','pg-ch-sheet');body.appendChild(wrap);wrap.appendChild(button('Close',function(){g.s4CloseSheet();}));return wrap;}
 function usageText(result){if(!result)return 'Enter your current count to compare.';if(result.unavailable)return result.unavailable;if(result.negative)return 'Stock increased beyond recorded deliveries. Check the counts, deliveries, or transfers.';return (result.estimated?'Estimated usage: ':'Count-based usage: ')+amount(result.used,result.metric)+(result.perDay!==null?' · '+fmt(result.perDay)+'/day':'');}
-function fillSummary(box,p){var previous=rows(p)[0],value=current(p);box.replaceChildren();if(previous){box.appendChild(node('strong','', 'Last count: '+amount(previous.quantity,previous.metric)));box.appendChild(node('div','pg-ch-note',date(previous.at)));var r=comparison(p,previous,value||{quantity:previous.quantity,metric:previous.metric},Date.now());if(r&&!r.unavailable)box.appendChild(node('div','','Ordered since: '+amount(r.ordered,r.metric)+' · Received: '+amount(r.received,r.metric)));box.appendChild(node('div','',value?usageText(r):'Enter your current count to compare.'));if(r&&r.assumed>0)box.appendChild(node('div','pg-ch-note','Full delivery assumed unless adjusted.'));}else box.appendChild(node('div','','No previous count recorded.'));box.appendChild(button('View previous counts ›',function(){openProduct(p);}));}
+// Index once per journal revision. Never rewrite a saved order or invent a receipt.
+function deliveryIndex(){
+  var data=memo().prepared;
+  if(data.deliveryIndex)return data.deliveryIndex;
+  var index=new Map();
+  data.orders.forEach(function(row){
+    row.vendors.forEach(function(group){
+      group.lines.forEach(function(line){
+        if(!(line.quantity>0))return;
+        var orderKey=H.orderKey(row.entry),vendor=group.vendor,productId=line.productId;
+        var status=data.exceptions.get(orderKey+'|'+vendor+'|'+productId);
+        if(!index.has(productId))index.set(productId,[]);
+        index.get(productId).push({orderKey,vendor,productId,status,line,at:row.placed,
+          locked:group.receipt||H.excluded(row.entry,line,data.periods),receipt:group.receipt});
+      });
+    });
+  });
+  data.deliveryIndex=index;
+  return index;
+}
+g.pgDeliveryReview=function(p){
+  var list=deliveryIndex().get(H.id(p))||[];
+  return new Set(list.filter(x=>x.locked||x.status==='missing'||x.status==='unknown').map(x=>x.orderKey));
+};
+function deliveryControls(box,p,start){
+  if(!g.pgCanMutateHistory?.())return;
+  (deliveryIndex().get(H.id(p))||[]).filter(x=>!x.locked&&x.at>=start&&x.at<=Date.now()).forEach(function(x){
+    var panel=node('details'),missing=x.status==='missing',unknown=x.status==='unknown';
+    panel.appendChild(node('summary','pg-ch-button',(missing?'Didn’t arrive':unknown?'Not sure':'Update delivery')+' · '+x.vendor+' · '+date(x.at)));
+    panel.appendChild(node('p','pg-ch-note',amount(x.line.quantity,x.line.metric)+' ordered. Only this item on this device changes. For a partial delivery use Order History.'));
+    function option(label,status){
+      panel.appendChild(button(label,function(){
+        try{write({kind:'deliveryException',orderKey:x.orderKey,vendor:x.vendor,productId:x.productId,status,savedAt:new Date().toISOString()});}
+        catch(e){g.toast('Could not save delivery update.');return;}
+        fillSummary(box,p);
+        g.toast(status==='missing'?'Marked not delivered':status==='unknown'?'Usage on hold':'Full delivery assumed');
+      }));
+    }
+    if(!missing)option('Didn’t arrive','missing');
+    if(!unknown)option('Not sure','unknown');
+    if(unknown||missing)option('Undo · assume full delivery','assume');
+    box.appendChild(panel);
+  });
+}
+function fillSummary(box,p){var previous=rows(p)[0],value=current(p);box.replaceChildren();if(previous){box.appendChild(node('strong','', 'Last count: '+amount(previous.quantity,previous.metric)));box.appendChild(node('div','pg-ch-note',date(previous.at)));var r=comparison(p,previous,value||{quantity:previous.quantity,metric:previous.metric},Date.now());if(r&&!r.unavailable)box.appendChild(node('div','','Ordered since: '+amount(r.ordered,r.metric)+' · Received: '+amount(r.received,r.metric)));box.appendChild(node('div','',value||r?.unavailable?usageText(r):'Enter your current count to compare.'));if(r&&r.assumed>0)box.appendChild(node('div','pg-ch-note','Full delivery assumed unless adjusted.'));deliveryControls(box,p,previous.at);}else box.appendChild(node('div','','No previous count recorded.'));box.appendChild(button('View previous counts ›',function(){openProduct(p);}));}
 function summary(p){styles();var box=node('section','pg-ch-summary');box.dataset.countHistoryProduct=H.id(p);fillSummary(box,p);return box;}
 function refresh(name){
   if(name)pendingNames.add(name);else refreshAll=true;

@@ -903,11 +903,11 @@ body.pg-keyboard-open{--pg-nav-height:8px}
 <script type="text/pourgrid-protected" data-pg-protected src="smart-count-launcher.js?v=1.7.1.1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="pourgrid-vision.js?v=1.7.1.1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="product-persistence.js?v=1.7.1.1"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="count-history.js?v=1"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=1"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="count-history.js?v=2"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="history-analytics.js?v=3"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.3"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=1"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-pipeline.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-save.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="shared-drafts.js?v=8"></script>
@@ -1375,6 +1375,7 @@ function pgPredictiveSuggestion(product){
       buildTo:buildTo,
       packaging:pgPack(product),
       seasonalProfile:profile,
+      deliveryReview:window.pgDeliveryReview?.(product),
       locationId:(window.POURGRID_AUTH_CONTEXT||{}).locationId||null
     });
   }catch(error){
@@ -4101,6 +4102,31 @@ function pgHolidayReview(rows){
   });
   return box;
 }
+function pgPeakReview(rows,type){
+  var day=new Date(Date.now()-14400000).toISOString().slice(0,10);
+  if(day<"2027-01-09"||day>"2027-04-30"||PG_PROPERTY.seedCatalog!=="sapphire-v12"||
+     String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar"||
+     !rows.length||rows[0].seasonalProfile?.targetPlan||window.POURGRID_EFFECTIVE_SEASONAL?.targetPlan||
+     pgDraftWorkState(type).hasEmailState)return null;
+  var panel=d("pg-order-suggestion"),found=0;
+  panel.appendChild(d("pg-order-suggestion-tag","Peak season · review increases"));
+  panel.appendChild(d("pg-order-suggestion-note","Based on counts on this device and seasonal demand. Review before changing your order."));
+  rows.forEach(function(p){
+    if(!p.buildTo||p.adj||p.manualAdjustmentDetails||p.orderQty==null||!pgHasPhysicalCount(p)||
+       p.seasonalProfile?.percentageMultiplier!==100||/^soca cans$/i.test(p.name))return;
+    var trend=pgPredictiveSuggestion(p);
+    if(!trend||trend.basis!=="history"||trend.observations<4||!trend.lastComparableAt||
+       Date.now()-trend.lastComparableAt>21*86400000||trend.managerProfile||
+       !(trend.suggestedPurchaseUnits>p.adjQty))return;
+    var qty=trend.suggestedPurchaseUnits;
+    function label(n){return pgFinalPurchaseText(p,n,pgFinalPurchaseBreakdown(p,n,null));}
+    var review=btn("rfbtn","Review "+p.name+" · "+label(p.adjQty)+" → "+label(qty),function(){pgOpenManualAdjustment(p.name,review);});
+    review.style.cssText="white-space:normal;height:auto;min-height:44px;width:100%;margin-top:10px";
+    ap(panel,review,d("pg-order-suggestion-note",trend.observations+" cycles · "+trend.summary));
+    found++;
+  });
+  return found?panel:null;
+}
 function rOrderTab(prods,dists,dk,isG){
   var accent=isG?"#4AD3B0":"#59C7EA";
   var sharedType=isG?"merchants":"bar";
@@ -4112,6 +4138,7 @@ function rOrderTab(prods,dists,dk,isG){
   var activeType=isG?"merchants":"bar",orderTools=d("pg-order-tools"),addProduct=mk("button","pg-add-order",{type:"button"});addProduct.textContent="Add missing product";addProduct.onclick=function(){pgOpenAdjustmentPicker(activeType,addProduct);};orderTools.appendChild(addProduct);wrap.appendChild(orderTools);
   var holidayCheck=pgHolidayReview(reviewed);
   if(holidayCheck)wrap.appendChild(holidayCheck);
+  var peak=pgPeakReview(reviewed,activeType);if(peak)wrap.appendChild(peak);
 
   var adjustedItems=items.filter(function(p){return p.adj!==0;});
   if(adjustedItems.length){

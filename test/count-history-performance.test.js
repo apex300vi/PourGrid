@@ -59,3 +59,16 @@ test('count blur preserves the next field and refreshes only after editing ends 
   const countUi=html.slice(html.indexOf('function rCatCount'),html.indexOf('function pgOrderLine'));
   assert.equal((countUi.match(/onblur:pgCountInputBlur/g)||[]).length,4);assert.doesNotMatch(countUi,/onblur:function\(\)\{render/);
 });
+
+test('delivery exceptions affect just one line, can be uncertain and can be undone',()=>{
+  const h=harness(),w=h.window,p=w.PRODUCTS[0];
+  w.pgCanMutateHistory=()=>true;w.toast=()=>{};
+  const box=w.pgCountHistorySummary(p);
+  function tap(label){box.children.find(x=>x.children.some(y=>y.textContent===label)).children.find(x=>x.textContent===label).onclick();}
+  tap('Didn’t arrive');assert.match(h.text(box),/Received: 0 bottles/);
+  assert.ok(w.pgDeliveryReview(p).has('one'));
+  assert.match(h.text(w.pgCountHistorySummary(w.PRODUCTS[1])),/Received: 24 bottles/);
+  tap('Not sure');assert.match(h.text(box),/Usage is on hold/);
+  tap('Undo · assume full delivery');assert.match(h.text(box),/Received: 24 bottles/);
+  assert.equal(w.pgDeliveryReview(p).size,0);
+});
