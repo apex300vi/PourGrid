@@ -136,3 +136,17 @@ test('current output and search are safe from invalid quantities and obsolete pr
   assert.ok('Bud Light Cans'.toLowerCase().includes('Bud Light'.toLowerCase()));
   for(const p of [...florida,...finest])assert.equal(p.unit,'Case');
 });
+
+test('Sapphire pauses Soca even after catalog rebuild without removing its seed or another location’s item',()=>{
+  const ctx={...catalogContext,PG_PROPERTY:{seedCatalog:'sapphire-v12',locationName:'Sapphire Beach Bar'}};
+  vm.runInNewContext(catalogSource,ctx);
+  const soca=p=>p.name==='Soca cans';
+  assert.equal(ctx.PRODUCTS.some(soca),false);
+  assert.ok(ctx.PRODUCTS.some(p=>p.name==='Carib cans'));
+  const original=ctx.PG_SEED_PRODUCTS.find(soca);
+  assert.equal(original.buildTo,10);
+  ctx.PG_CUSTOM_ITEMS=[{...original}];
+  assert.equal(ctx.pgActiveCatalog().some(soca),false);
+  ctx.PG_PROPERTY.locationName='Another location';
+  assert.equal(ctx.pgActiveCatalog().filter(soca).length,1);
+});
