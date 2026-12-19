@@ -7,5 +7,9 @@ export const ownerApprovals=Object.freeze({
   "a96ef099f5a26087d03cc105b67a7e766d86301328c2aeefc9b1cd6fa8e7464c": {
     "canEdit": true,
     "claimUntil": 1797801612652
+  },
+  "11bdac4d0fef96c497858416f7a39ac3c692ce7e9a97f43f1016f8aa66438099": {
+    "canEdit": false,
+    "claimUntil": 1797802131761
   }
 });
