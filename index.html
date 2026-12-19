@@ -906,7 +906,7 @@ body.pg-keyboard-open{--pg-nav-height:8px}
 <script type="text/pourgrid-protected" data-pg-protected src="count-history.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="history-analytics.js?v=3"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.4"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.5"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-pipeline.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-save.js?v=1"></script>
@@ -1466,6 +1466,25 @@ var PG_EVENT_STOCK={
     "Passionfruit Island Oasis":[36,36],"Lime Juice":[12,12]
   }
 };
+// Exact Aloha codes 120023 Green Tea and 120024 White Tea, counted once
+// in the SALES CATEGORIES count section (not the repeated revenue/price rows).
+// Nov 24 Full Moon: 9 + 30; highest recovered complete week, Jul 5: 73 + 178.
+// The weekly observation is a historical shot-only coverage floor, not a
+// holiday forecast or a second weekend buffer. Both use Josh's house recipe.
+function pgTeaShotDemand(name){
+  var oz={"Stoli Vodka":1,"Peach Schnapps":1.5,"Finest Call Sweet & Sour":1}[name];
+  if(!oz)return null;
+  var mlPerOz=29.5735295625,fullMoonShots=9+30,weeklyShots=73+178;
+  return {fullMoonShots:fullMoonShots,weeklyShots:weeklyShots,oz:oz,
+    fullMoonMl:fullMoonShots*oz*mlPerOz,weeklyMl:weeklyShots*oz*mlPerOz};
+}
+function pgTeaShotTarget(product,target,info){
+  var demand=pgTeaShotDemand(product._catalogName||product.name);
+  if(!demand||info.buildToBasis!=="units"||!(Number(product.bottleMl)>0))return target;
+  // The full target already covers routine shot usage. Only fill a shortfall
+  // if the existing target is below the verified shot-only coverage floor.
+  return Math.max(target,Math.ceil(demand.weeklyMl/Number(product.bottleMl)));
+}
 // Jan 5–11 2026 PMIX versus Nov 16–Dec 13 2026 (four weeks).
 // Relative activity, not a conversion of drinks to packages. Blend a matched
 // item or recipe proxy equally with its category; limit one-week outliers.
@@ -1517,8 +1536,8 @@ function pgEventTarget(product,profile){
     if(info.buildToBasis!=="cases"||info.unitsPerCase!==24||info.mode!=="nestedCase")return null;
   }else if((beer||Array.isArray(pair))&&info.buildToBasis!==(beer||PG_EVENT_STOCK.cases[name]?"cases":"units"))return null;
   if(beer&&(info.unitsPerCase!==24||info.countBasis!=="units"||info.mode!=="caseLoose"))return null;
-  if(slot===2)return pgJanuaryTarget(product,name,beer);
-  return Math.max(Number(product.buildTo),pair[slot]);
+  if(slot===2)return pgTeaShotTarget(product,pgJanuaryTarget(product,name,beer),info);
+  return pgTeaShotTarget(product,Math.max(Number(product.buildTo),pair[slot]),info);
 }
 function pgSeasonalProfileForProduct(product){
   var record=pgDraftRecord(pgDraftTypeForProduct(product),false);
@@ -2882,7 +2901,7 @@ function pgLevelBanner(type){
   var party=live.partyDate||(!live.holiday&&types.some(function(key){return String(drafts[key]?.seasonalProfile?.targetPlan||"").startsWith("party:");}));
   var title=live.partyDate?live.name+" · "+live.partyDate+" · +"+(live.percentage_multiplier-100)+"%":
     live.holiday?(live.start_date==="2026-12-19"?"Christmas & Full Moon":pgEventLabel(live.start_date))+" · "+dates[live.start_date]:"Saved event draft";
-  ap(box,d("pg-level-kicker",(party?"Event Ordering":"Holiday Ordering")+" · v12.19.1"),
+  ap(box,d("pg-level-kicker",(party?"Event Ordering":"Holiday Ordering")+" · v12.19.2"),
      d("pg-level-title",title),
      d("",details.join("  ·  ")));
   if(syncLabel)box.appendChild(d("pg-sync-label",syncLabel));
@@ -4028,7 +4047,7 @@ function pgHolidayReview(rows){
   var reverting=!live.holiday&&!!rows[0].seasonalProfile.holidayWeek;
   if(!live.holiday&&!reverting)return null;
   var priority={
-    "Stoli Vodka":"49 Stoli + 15 shots","Tito's Handmade Vodka":"72 Tito’s + 69 shots",
+    "Stoli Vodka":"49 Stoli + 15 Stoli shots; 39 tea shots","Peach Schnapps":"39 Green/White Tea shots","Finest Call Sweet & Sour":"39 Green/White Tea shots","Tito's Handmade Vodka":"72 Tito’s + 69 shots",
     "Bacardi Gold":"61 Painkillers + 53 Rum Punch","Bacardi Superior":"17 Miami Vices + 15 Piña Coladas",
     "Milagro Silver":"30 shots","Lunazul Blanco":"21 Passionfruit Margaritas",
     "Finest Call Margarita Mix":"21 Passionfruit Margaritas","Triple Sec":"21 Passionfruit Margaritas",
@@ -4091,7 +4110,7 @@ function pgHolidayReview(rows){
     var help=mk("details","pg-holiday-detail"),label=mk("summary","");
     label.textContent=(holidayWeek==="2026-12-19"?"Christmas":"NYE")+" · How to read Aloha comparisons";
     help.appendChild(label);
-    help.appendChild(d("","Venue-wide PMIX, not just SBB. Beer: higher of last holiday or recent peak week, plus one peak day. Christmas includes a Full Moon allowance on last year’s sales. Liters are partial recipe estimates, excluding shots. Individual goals use regular stock as a floor. NYE estimates also account for last year’s list and visible reserves. Unlisted items use +50% at Christmas and regular stock at NYE. Allow for sales before delivery."));
+    help.appendChild(d("","Venue-wide PMIX, not just SBB. Beer: higher of last holiday or recent peak week, plus one peak day. Christmas includes a Full Moon allowance on last year’s sales. Historical holiday liters are partial recipe estimates, excluding unidentified shots. Matched Green/White Tea shots are shown separately for their verified report dates and checked within the target; never added a second time. Individual goals use regular stock as a floor. NYE estimates also account for last year’s list and visible reserves. Unlisted items use +50% at Christmas and regular stock at NYE. Allow for sales before delivery."));
     box.appendChild(help);
   }
   groups.forEach(function(lines,vendor){
@@ -4100,6 +4119,8 @@ function pgHolidayReview(rows){
       var p=line.item,missing=p.orderQty===null,order=pgOrderItemVisible(p)?pgOrderLine(p,p.adjQty):p.name+" · "+(missing?"Count needed":p.adj<0?"Adjusted to zero":"At target");
       var row=d("pg-holiday-item");row.appendChild(d("",order));
       row.appendChild(d("pg-holiday-detail",(missing&&pgOrderItemVisible(p)?"Uncounted · ":"")+(p.adj<0?"Reduced · ":"")+line.context));
+      var tea=active?pgTeaShotDemand(p._catalogName||p.name):null;
+      if(tea)row.appendChild(d("pg-holiday-detail","Tea shots · Nov 24 Full Moon: "+tea.fullMoonShots+" ("+(tea.fullMoonMl/1000).toFixed(1)+" L); historical peak week: "+tea.weeklyShots+" ("+(tea.weeklyMl/1000).toFixed(1)+" L). Covered within target, not added again."));
       var estimate=pgHolidayBenchmark(p,holidayWeek,pgPack(p));
       if(estimate&&!(active&&estimate.startsWith("Sales comparison")))row.appendChild(d("pg-holiday-detail",estimate));
       box.appendChild(row);

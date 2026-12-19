@@ -129,3 +129,26 @@ test('Sapphire home named Main replaces 80% with 180 Stoli, but a display name a
     assert.equal(ctx.pgEventTarget(stoli,profile),null);
   }finally{Date.now=now}
 });
+
+test('verified Green and White Tea volumes share one recipe and never stack on holiday goals',()=>{
+  const products=JSON.parse(html.split('var PG_V12_PRODUCTS=')[1].split(';')[0]);
+  const ctx={PG_SEED_PRODUCTS:products,PG_PROPERTY:{seedCatalog:'sapphire-v12',locationName:'Sapphire Beach Bar'},
+    PourGridVision:require('../pourgrid-vision.js'),pgVisionProducts:rows=>rows};
+  vm.runInNewContext(html.slice(html.indexOf('var PG_EVENT_STOCK='),html.indexOf('function pgSeasonalProfileForProduct'))+
+    html.slice(html.indexOf('function pgBeerComparison'),html.indexOf('function pgHolidayReview')),ctx);
+  for(const [name,oz,expected,jan] of [['Stoli Vodka',1,[180,180],189],['Peach Schnapps',1.5,[33,36],31],['Finest Call Sweet & Sour',1,[27,36],27]]){
+    const demand=ctx.pgTeaShotDemand(name),p=products.find(p=>p.name===name);
+    assert.equal(demand.fullMoonShots,39);
+    assert.equal(demand.weeklyShots,251);
+    assert.equal(demand.weeklyMl,251*oz*29.5735295625);
+    for(const [i,week] of ['2026-12-19','2026-12-26','2027-01-02'].entries()){
+      assert.equal(ctx.pgEventTarget(p,{targetPlan:'sbb-events-v1',holidayWeek:week}),i===2?jan:expected[i]);
+    }
+    const floor=Math.ceil(demand.weeklyMl/1000);
+    assert.equal(ctx.pgTeaShotTarget(p,0,{buildToBasis:'units'}),floor);
+    assert.equal(ctx.pgTeaShotTarget(p,100,{buildToBasis:'units'}),100);
+    assert.equal(ctx.pgTeaShotTarget(p,0,{buildToBasis:'cases'}),0);
+  }
+  assert.equal(ctx.pgTeaShotDemand("Jameson Irish Whiskey"),null);
+  assert.match(html,/Covered within target, not added again/);
+});

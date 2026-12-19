@@ -35,7 +35,22 @@ async function startApp(){publishContext(localContext());let index=0;for(const s
 function adapter(clientRef=client){const read=async(table,columns,filter,values)=>{let query=clientRef.from(table).select(columns);if(filter)query=query.in(filter,values);const {data,error}=await withTimeout(query,REQUEST_TIMEOUT_MS,`${table} request timeout`);if(error)throw error;return data||[]};return {memberships:async userId=>{const {data,error}=await withTimeout(clientRef.from('memberships').select('id,organization_id,role').eq('user_id',userId),REQUEST_TIMEOUT_MS,'Membership request timeout');if(error)throw error;return data||[]},organizations:ids=>read('organizations','id,name','id',ids),locationMemberships:ids=>read('location_memberships','membership_id,location_id','membership_id',ids),locations:ids=>read('locations','id,organization_id,name','id',ids)}}
 async function attachExistingSession(){let calendar;if(!config.supabaseUrl||!config.supabaseAnonKey)return;try{const noBlockingLock=async(_name,_timeout,fn)=>fn();client=createClient(config.supabaseUrl,config.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storage:window.localStorage,lock:noBlockingLock}});installOperationalApis(window.POURGRID_AUTH_CONTEXT||localContext());
 const active=window.PG_PROPERTY||{};
-if(active.seedCatalog==='sapphire-v12')calendar=installCalendar(config,adapter,uuid(active.id)?active.id:'');
-const {data,error}=await withTimeout(client.auth.getSession(),REQUEST_TIMEOUT_MS,'Background session timeout');if(error||!data?.session)return;const preferred=localStorage.getItem('pourgrid-selected-location')||'',result=await loadAuthorization(adapter(),data.session.user.id,preferred);if(!result.selected)return;const current=publishContext(result.selected,result.contexts);installOperationalApis(current);window.dispatchEvent(new CustomEvent('pourgrid:cloud-ready'));
-if(calendar)await calendar.attach(client,result)}catch(error){console.warn('[PourGrid cloud optional]',String(error?.message||error))}finally{if(calendar&&!window.PG_EVENT_API)calendar.restore().catch(()=>{})}}
+if(active.seedCatalog==='sapphire-v12'){
+  calendar=installCalendar(config,adapter,uuid(active.id)?active.id:'');
+  // A transient boot failure must not require a second sign-in. Retry stored
+  // sessions when the device reconnects or returns to the foreground.
+  let connecting=null;
+  window.pgRetryCalendarConnection=()=> {
+    if(window.PG_EVENT_API)return Promise.resolve(true);
+    if(!connecting)connecting=(async()=>{
+      try{if(await withTimeout(calendar.attach(client),REQUEST_TIMEOUT_MS,'Calendar session timeout'))return true}catch(error){}
+      try{return await withTimeout(calendar.restore(),REQUEST_TIMEOUT_MS,'Calendar restore timeout')}catch(error){return false}
+    })().finally(()=>{connecting=null});
+    return connecting;
+  };
+  window.addEventListener('online',window.pgRetryCalendarConnection);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.pgRetryCalendarConnection()});
+}
+const {data,error}=await withTimeout(client.auth.getSession(),REQUEST_TIMEOUT_MS,'Background session timeout');if(error||!data?.session)return;const preferred=localStorage.getItem('pourgrid-selected-location')||'',result=await loadAuthorization(adapter(),data.session.user.id,preferred);if(calendar)await calendar.attach(client,result);if(!result.selected)return;const current=publishContext(result.selected,result.contexts);installOperationalApis(current);window.dispatchEvent(new CustomEvent('pourgrid:cloud-ready'));
+}catch(error){console.warn('[PourGrid cloud optional]',String(error?.message||error))}finally{if(calendar&&!window.PG_EVENT_API)window.pgRetryCalendarConnection?.().catch(()=>{})}}
 startApp().then(()=>attachExistingSession()).catch(error=>{console.error('[PourGrid startup]',error);app.hidden=false;root.hidden=true;document.body.classList.remove('pg-auth-pending','pg-booting')});

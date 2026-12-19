@@ -61,7 +61,7 @@ function shared(){
 function status(){
   if(!sapphire())return '';
   var doc=shared();
-  if(!calendarApi())return doc?'Last saved schedule · reconnect in Settings':'Schedule not connected';
+  if(!calendarApi())return doc?'Last saved schedule · reconnect in Settings':'Schedule sign-in required';
   if(unavailable||g.navigator?.onLine===false)return doc?'Offline · last saved schedule':'Schedule unavailable';
   if(!lastCheck)return 'Checking shared schedule…';
   return (doc?.paused&&today()<='2027-01-08'?'Holiday targets paused · ':'')+'Shared schedule · checked '+new Date(lastCheck).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
@@ -133,6 +133,8 @@ if(g.addEventListener){
   g.addEventListener('offline',()=>{unavailable=true;notify()});
   g.addEventListener('pageshow',refresh);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(null,true)});
+  // Keep an open count screen in sync with changes from another device.
+  g.setInterval(() => {if(!document.hidden&&g.navigator?.onLine!==false)refresh()},30000);
 }
 function eventPanel(){
   if(!sapphire())return '';
