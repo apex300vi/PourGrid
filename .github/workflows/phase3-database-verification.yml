@@ -73,12 +73,15 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608290001_shared_draft_noop_conflict_repair.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202608290003_shared_draft_scalar_and_adjustment_repair.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202609210001_shared_draft_conflict_cpu_repair.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612190001_trusted_order_safeguards.sql
       - name: Run executable database and RLS suite
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/phase3_executable.sql
       - name: Verify Seasonal Profile activation, isolation, and draft pinning
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/seasonal_profile_manager.sql
       - name: Verify BIB finished-yield costing and virtual Club Soda
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/profit_lab_bib_finished_yield.sql
+      - name: Verify trusted-order review and exactly-once guards
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/trusted_order_safeguards.sql
       - name: Verify anonymous direct access is denied
         shell: bash
         run: |
