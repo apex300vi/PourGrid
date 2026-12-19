@@ -39,7 +39,8 @@ test('Sapphire holiday weeks use St Thomas midnight offline, replace rather than
     assert.throws(()=>math.adjustedBuildTo(100,175,pinned));
     assert.throws(()=>math.adjustedBuildTo(100,180,nye));
     assert.equal(pinned.percentageMultiplier,150);
-    assert.equal(pct('2027-01-02T04:00'),135);
+    assert.equal(pct('2027-01-02T04:00'),100);
+    assert.equal(w.PourGridSeasonal.effective().holidayWeek,'2027-01-02');
     assert.equal(pct('2027-01-09T04:00'),110);
     w.PG_PROPERTY.locationName='Another bar';
     assert.equal(pct('2026-12-27T12:00'),110);
@@ -80,8 +81,29 @@ test('Sapphire event goals respect unit basis, edited floors, zero, dates and ve
   assert.equal(target('Stoli Vodka',{bottleMl:750}),null);
   assert.equal(target('Bacardi Gold',{},'2026-12-19'),84);
   assert.equal(target('Aquafina 16.9oz'),100);
-  assert.equal(target('Aquafina 16.9oz',{},'2027-01-02'),null);
+  assert.equal(target('Aquafina 16.9oz',{},'2027-01-02'),73);
+  assert.equal(target('Stoli Vodka',{},'2027-01-02'),189);
+  assert.equal(target('Suncruiser Half & Half',{visionPackaging:{mode:'nestedCase',unitsPerCase:24}}),15);
+  assert.equal(target('Suncruiser Half & Half',{},'2026-12-19'),null);
   assert.equal(target('Corona cans',{visionPackaging:{mode:'caseLoose',countBasis:'units',unitsPerCase:12}}),null);
   ctx.PG_PROPERTY.locationName='Other venue';
   assert.equal(target('Stoli Vodka'),null);
+});
+
+test('party dates select the prior order weekend, never stack and stay local',()=>{
+  const {values,window:w}=localSeasonal(),original=Date.now;
+  w.PG_PROPERTY={locationName:'Sapphire Beach Bar',seedCatalog:'sapphire-v12'};
+  const key='pourgrid-seasonal-parties-'+w.POURGRID_AUTH_CONTEXT.locationId;
+  values.set(key,JSON.stringify([{date:'2027-01-04',kind:'Full Moon',pct:150},
+    {date:'2027-01-18',kind:'Full Moon',pct:125},{date:'2027-01-24',kind:'Big event',pct:135}]));
+  const profile=stamp=>{Date.now=()=>Date.parse(stamp+'Z');return w.PourGridSeasonal.effective()};
+  try{
+    assert.equal(profile('2027-01-03T12:00').targetPlan,'sbb-events-v1');
+    assert.equal(profile('2027-01-16T03:59').percentageMultiplier,100);
+    assert.equal(profile('2027-01-16T04:00').percentageMultiplier,135);
+    assert.equal(profile('2027-01-23T03:59').percentageMultiplier,135);
+    assert.equal(profile('2027-01-23T04:00').percentageMultiplier,100);
+    w.PG_PROPERTY.locationName='Other';
+    assert.equal(profile('2027-01-16T04:00').percentageMultiplier,100);
+  }finally{Date.now=original}
 });

@@ -16,7 +16,7 @@ function today(){return new Date(Date.now()-4*3600000).toISOString().slice(0,10)
 var weeks=[
   {start:'2026-12-19',end:'2026-12-25',label:'Dec 19–25',name:'Full Moon & Christmas',pct:150},
   {start:'2026-12-26',end:'2027-01-01',label:'Dec 26–Jan 1',name:'New Year’s Eve',pct:100},
-  {start:'2027-01-02',end:'2027-01-08',label:'Jan 2–8',name:'New Year week',pct:135}
+  {start:'2027-01-02',end:'2027-01-08',label:'Jan 2–8',name:'After NYE',pct:100}
 ];
 function sapphire(){
   var property=g.PG_PROPERTY||g.POURGRID_AUTH_CONTEXT||{};
@@ -24,9 +24,71 @@ function sapphire(){
     (!g.PG_PROPERTY||property.seedCatalog==='sapphire-v12');
 }
 function paused(){try{return localStorage.getItem(storageKey('holiday-2026'))==='off'}catch(e){return false}}
+// A Monday delivery covers Monday through Sunday. Its order window begins
+// the preceding Saturday. ISO day arithmetic stays independent of device TZ.
+function eventWindow(date){
+  var ms=Date.parse(date+'T00:00:00Z');
+  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)return null;
+  var back=(new Date(ms).getUTCDay()+6)%7+2;
+  function shift(n){return new Date(ms+(n-back)*86400000).toISOString().slice(0,10)}
+  return {start:shift(0),end:shift(6)};
+}
+function events(){
+  try{
+    var rows=JSON.parse(localStorage.getItem(storageKey('parties'))||'[]');
+    return rows.filter(function(e){return e&&eventWindow(e.date)&&['Full Moon','Big event'].includes(e.kind)&&[115,125,135,150].includes(e.pct)});
+  }catch(e){return []}
+}
+function partyFor(day){
+  if(!sapphire())return null;
+  return events().filter(function(e){var w=eventWindow(e.date);return day>=w.start&&day<=w.end})
+    .sort(function(a,b){return b.pct-a.pct})[0]||null;
+}
+function eventPanel(){
+  if(!sapphire())return '';
+  var list=events().filter(function(e){return eventWindow(e.date).end>=today()});
+  return '<section class="pg-seasonal-preview"><h3>Event Ordering</h3>'+
+    '<p>On this device. Choose the party date. New drafts use the highest scheduled increase from the Saturday before delivery. Holiday targets take priority.</p>'+
+    list.map(function(e){return '<p>'+e.kind+' · '+e.date+' · +'+(e.pct-100)+'%<br>Order from '+eventWindow(e.date).start+
+      (allowed()?' <button type="button" data-remove-party="'+e.date+'">Remove</button>':'')+'</p>'}).join('')+
+    (allowed()?'<div class="pg-party"><select aria-label="Event type" data-party-kind><option>Full Moon</option><option>Big event</option></select>'+
+    '<label>Party date <input type="date" data-party-date min="'+today()+'"></label>'+
+    '<select aria-label="Build-to increase" data-party-pct><option value="115">+15%</option><option value="125" selected>+25%</option><option value="135">+35%</option><option value="150">+50%</option></select>'+
+    '<button type="button" data-add-party>Schedule event</button></div>':'')+
+    '<div role="status" data-party-msg></div></section>';
+}
+function bindEvents(b){
+  var add=b.querySelector('[data-add-party]');
+  if(!add||!allowed()||!sapphire())return;
+  function message(t){b.querySelector('[data-party-msg]').textContent=t}
+  function change(date,item){
+    var rows=events().filter(function(e){return e.date!==date&&eventWindow(e.date).end>=today()});
+    if(item)rows.push(item);
+    try{localStorage.setItem(storageKey('parties'),JSON.stringify(rows))}
+    catch(e){return message('Could not save events on this device.')}
+    s.active=g.POURGRID_EFFECTIVE_SEASONAL=effective();render(b);
+    message(item?'Scheduled on this device. Existing drafts kept their targets.':'Removed. Existing drafts kept their targets.');
+    if(typeof g.render==='function')g.render();
+  }
+  add.onclick=function(){
+    var date=b.querySelector('[data-party-date]').value,w=eventWindow(date);
+    if(!w||date<today())return message('Choose a current or future party date.');
+    if(w.end<today())return message('The order window for this delivery has closed.');
+    if(weeks.some(function(h){return h.start===w.start}))return message('Already covered by Holiday Ordering. No extra increase added.');
+    if(events().some(function(e){return e.date===date}))return message('Already scheduled. Remove it first to change the level.');
+    change(date,{date:date,kind:b.querySelector('[data-party-kind]').value,pct:Number(b.querySelector('[data-party-pct]').value)});
+  };
+  b.querySelectorAll('[data-remove-party]').forEach(function(btn){btn.onclick=function(){change(btn.dataset.removeParty,null)}});
+}
 function resolve(rows){
   var day=today(),week=weeks.find(function(w){return day>=w.start&&day<=w.end});
-  if(week&&sapphire()&&!paused())return Object.assign({},NORMAL,{name:week.name,profile_type:'Event week',percentage_multiplier:week.pct,start_date:week.start,end_date:week.end,holiday:true,targetPlan:week.start<'2027-01-01'?'sbb-events-v1':null});
+  if(week&&sapphire()&&!paused())return Object.assign({},NORMAL,{name:week.name,profile_type:'Event week',percentage_multiplier:week.pct,start_date:week.start,end_date:week.end,holiday:true,targetPlan:'sbb-events-v1'});
+  var party=partyFor(day);
+  if(party){
+    var windowDates=eventWindow(party.date);
+    return Object.assign({},NORMAL,{name:party.kind,profile_type:'Event week',percentage_multiplier:party.pct,
+      start_date:windowDates.start,end_date:windowDates.end,holiday:true,partyDate:party.date,targetPlan:'party:'+party.date+':'+party.pct});
+  }
   // Recheck calendar boundaries even if the cached is_effective flag is stale.
   var valid=rows.filter(function(p){return p.profile_type!=='Normal'&&
     (p.status==='active'||p.status==='scheduled'||(!p.status&&p.is_effective))&&
@@ -34,28 +96,29 @@ function resolve(rows){
   return valid.find(function(p){return p.status==='scheduled'})||valid[0]||NORMAL;
 }
 function effective(){return resolve(readProfiles())}
-function profileLabel(p){return p.targetPlan?'By item':p.percentage_multiplier+'%'}
+function profileLabel(p){return p.partyDate?'+'+(p.percentage_multiplier-100)+'%':p.targetPlan?'By item':p.percentage_multiplier+'%'}
 function holidayPanel(){
   if(!sapphire()||today()>'2027-01-08')return '';
   var off=paused();
   return '<section class="pg-seasonal-preview"><h3>Holiday targets · '+(off?'Paused':'Automatic')+'</h3><dl>'+
-    weeks.map(function(w){return '<div><dt>'+w.label+' · '+w.name+'</dt><dd>'+(w.start<'2027-01-01'?'By item':'+'+(w.pct-100)+'%')+'</dd></div>'}).join('')+
-    '</dl><p>Christmas: +50% where no item target is set. NYE: regular targets for unlisted items. New Bar and Merchants drafts only. Holiday targets replace the regular profile through Jan 8. Your regular settings resume Jan 9.</p>'+
+    weeks.map(function(w){return '<div><dt>'+w.label+' · '+w.name+'</dt><dd>By item</dd></div>'}).join('')+
+    '</dl><p>Christmas: +50% where no item target is set. NYE: regular targets for unlisted items. After NYE: Aloha estimates for Jan 4–10. New Bar and Merchants drafts only. Holiday targets replace the regular profile through Jan 8. Your regular settings resume Jan 9.</p>'+
     (allowed()?'<div class="pg-seasonal-actions"><button type="button" data-holiday class="secondary">'+(off?'Resume':'Pause')+' on this device</button></div>':'')+'</section>';
 }
 function row(t){return s.profiles.find(function(p){return p.profile_type===t})||{profile_type:t,name:t,percentage_multiplier:100,status:'inactive'}}
 function select(t){var p=row(t);s.type=t;s.pct=t==='Normal'?100:Number(p.percentage_multiplier)||100;s.startMode='now';s.endMode='none';s.startDate='';s.endDate='';s.confirm=false;s.error=''}
-function styles(){if(document.getElementById('pgSeasonalStyles'))return;var x=document.createElement('style');x.id='pgSeasonalStyles';x.textContent='.pg-seasonal{display:grid;gap:16px}.pg-seasonal-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}.pg-seasonal button,.pg-seasonal input{font:inherit}.pg-seasonal-picker button,.pg-seasonal-segments button{min-height:48px;border:1px solid #ffffff24;border-radius:13px;background:#102938;color:#fff;padding:8px}.pg-seasonal [aria-checked=true],.pg-seasonal [aria-pressed=true]{border-color:#e2ad4a;background:#e2ad4a2b;color:#f5c768}.pg-seasonal-pct{text-align:center;color:#f5c768;font-size:32px;font-weight:850}.pg-seasonal-range{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:9px}.pg-seasonal-range button{min-height:44px;border:0;border-radius:50%;background:#193546;color:#fff;font-size:22px}.pg-seasonal-range input{width:100%;min-height:44px;accent-color:#e2ad4a}.pg-seasonal-marks{display:flex;justify-content:space-between;color:#90a4af;font-size:11px;margin:0 52px}.pg-seasonal fieldset{border:0;padding:0;margin:0}.pg-seasonal legend{margin-bottom:8px;font-weight:750}.pg-seasonal-segments{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pg-seasonal input[type=date]{box-sizing:border-box;width:100%;min-height:48px;margin-top:9px;border:1px solid #ffffff26;border-radius:13px;background:#102938;color:#fff;padding:9px;color-scheme:dark}.pg-seasonal-preview{padding:14px;border:1px solid #e2ad4a40;border-radius:17px;background:#e2ad4a12}.pg-seasonal-preview h3{margin-top:0}.pg-seasonal-preview dl div{display:flex;justify-content:space-between;gap:12px;margin:7px 0}.pg-seasonal-preview dt{color:#9fb1bc}.pg-seasonal-preview dd{margin:0;text-align:right}.pg-seasonal-actions{display:flex;gap:10px;flex-wrap:wrap}.pg-seasonal-actions button{min-height:48px;border:0;border-radius:14px;padding:0 16px;background:#e2ad4a;color:#07131d;font-weight:850}.pg-seasonal-actions .secondary{background:#193546;color:#fff}.pg-seasonal-confirm{padding:14px;border-radius:16px;background:#102938}.pg-seasonal-error{color:#ffb1ac}.pg-seasonal-success{color:#78dfc4}@media(max-width:520px){.pg-seasonal-picker{grid-template-columns:1fr}.pg-seasonal-preview dl div{display:block}.pg-seasonal-preview dd{text-align:left}}';document.head.appendChild(x)}
+function styles(){if(document.getElementById('pgSeasonalStyles'))return;var x=document.createElement('style');x.id='pgSeasonalStyles';x.textContent='.pg-party{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}.pg-party select,.pg-party button,[data-remove-party]{font:inherit;color:#fff;border:1px solid #ffffff44;border-radius:12px;padding:10px;background:#18384a;min-height:44px}.pg-party [data-add-party]{background:#f5c768;color:#07131d;font-weight:750}.pg-seasonal{display:grid;gap:16px}.pg-seasonal-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}.pg-seasonal button,.pg-seasonal input{font:inherit}.pg-seasonal-picker button,.pg-seasonal-segments button{min-height:48px;border:1px solid #ffffff24;border-radius:13px;background:#102938;color:#fff;padding:8px}.pg-seasonal [aria-checked=true],.pg-seasonal [aria-pressed=true]{border-color:#e2ad4a;background:#e2ad4a2b;color:#f5c768}.pg-seasonal-pct{text-align:center;color:#f5c768;font-size:32px;font-weight:850}.pg-seasonal-range{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:9px}.pg-seasonal-range button{min-height:44px;border:0;border-radius:50%;background:#193546;color:#fff;font-size:22px}.pg-seasonal-range input{width:100%;min-height:44px;accent-color:#e2ad4a}.pg-seasonal-marks{display:flex;justify-content:space-between;color:#90a4af;font-size:11px;margin:0 52px}.pg-seasonal fieldset{border:0;padding:0;margin:0}.pg-seasonal legend{margin-bottom:8px;font-weight:750}.pg-seasonal-segments{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pg-seasonal input[type=date]{box-sizing:border-box;width:100%;min-height:48px;margin-top:9px;border:1px solid #ffffff26;border-radius:13px;background:#102938;color:#fff;padding:9px;color-scheme:dark}.pg-seasonal-preview{padding:14px;border:1px solid #e2ad4a40;border-radius:17px;background:#e2ad4a12}.pg-seasonal-preview h3{margin-top:0}.pg-seasonal-preview dl div{display:flex;justify-content:space-between;gap:12px;margin:7px 0}.pg-seasonal-preview dt{color:#9fb1bc}.pg-seasonal-preview dd{margin:0;text-align:right}.pg-seasonal-actions{display:flex;gap:10px;flex-wrap:wrap}.pg-seasonal-actions button{min-height:48px;border:0;border-radius:14px;padding:0 16px;background:#e2ad4a;color:#07131d;font-weight:850}.pg-seasonal-actions .secondary{background:#193546;color:#fff}.pg-seasonal-confirm{padding:14px;border-radius:16px;background:#102938}.pg-seasonal-error{color:#ffb1ac}.pg-seasonal-success{color:#78dfc4}@media(max-width:520px){.pg-seasonal-picker{grid-template-columns:1fr}.pg-seasonal-preview dl div{display:block}.pg-seasonal-preview dd{text-align:left}}';document.head.appendChild(x)}
 function dates(k){var chosen=s[k+'Mode']==='date',disabled=s.type==='Normal'?' disabled':'';return '<fieldset><legend>'+(k==='start'?'Starts':'Ends')+'</legend><div class="pg-seasonal-segments">'+(k==='start'?'<button type="button" data-mode="start:now" aria-pressed="'+(!chosen)+'"'+disabled+'>Now</button>':'<button type="button" data-mode="end:none" aria-pressed="'+(!chosen)+'"'+disabled+'>No end date</button>')+'<button type="button" data-mode="'+k+':date" aria-pressed="'+chosen+'"'+disabled+'>Choose date</button></div>'+(chosen?'<input type="date" data-date="'+k+'" min="'+(k==='end'?(s.startDate||today()):today())+'" value="'+esc(s[k+'Date'])+'" aria-label="'+k+' date in St. Thomas"'+disabled+'>':'')+'</fieldset>'}
 function preview(){var a=s.active||NORMAL;return '<section class="pg-seasonal-preview" aria-live="polite"><h3>Preview</h3><dl><div><dt>Current effective profile</dt><dd>'+esc(a.name)+' · '+profileLabel(a)+'</dd></div><div><dt>Selected</dt><dd>'+esc(s.type)+' · '+s.pct+'%</dd></div><div><dt>Timing</dt><dd>'+(s.startMode==='now'?'Now':esc(s.startDate||'Choose date'))+' → '+(s.endMode==='none'?'No end date':esc(s.endDate||'Choose date'))+'</dd></div><div><dt>Representative build-to</dt><dd>20 bottles → '+Math.round(20*s.pct/100)+' bottles</dd></div></dl><p>Eligible products use existing rounding and case-only ordering rules. Excluded products remain unchanged.</p><p><strong>Base build-tos remain unchanged.</strong> Existing drafts stay pinned; only new drafts use this profile.</p></section>'}
-function render(b){var normal=s.type==='Normal',bad=s.startMode==='date'&&!s.startDate||s.endMode==='date'&&!s.endDate||s.endMode==='date'&&s.startMode==='date'&&s.endDate<s.startDate,action=normal?'Restore Normal 100%':s.startMode==='date'&&s.startDate>today()?'Save & Schedule':'Save & Activate';b.innerHTML='<div class="pg-seasonal"><div class="pg-team-note"><strong>Effective: '+esc(s.active.name)+' · '+profileLabel(s.active)+'</strong><br>Schedules use St. Thomas time.</div>'+holidayPanel()+'<div class="pg-seasonal-picker"  role="radiogroup" aria-label="Seasonal profile">'+TYPES.map(function(t){return '<button type="button" role="radio" aria-checked="'+(s.type===t)+'" data-profile="'+t+'">'+(s.type===t?'✓ ':'')+t+(s.active.profile_type===t?' · Active':'')+'</button>'}).join('')+'</div><section><div class="pg-seasonal-pct">'+s.pct+'%</div><div class="pg-seasonal-range"><button type="button" data-step="-5" aria-label="Decrease five percent" '+(normal||s.pct<=50?'disabled':'')+'>−</button><input id="pgSeasonalRange" type="range" min="50" max="150" step="5" value="'+s.pct+'" '+(normal?'disabled':'')+' aria-label="Seasonal percentage"><button type="button" data-step="5" aria-label="Increase five percent" '+(normal||s.pct>=150?'disabled':'')+'>+</button></div><div class="pg-seasonal-marks"><span>50%</span><span>75%</span><span>100%</span><span>125%</span><span>150%</span></div>'+(normal?'<p>Normal is fixed at 100% and restores unadjusted build-tos for new drafts.</p>':'')+'</section>'+dates('start')+dates('end')+(bad?'<p class="pg-seasonal-error" role="alert">Choose valid dates. End cannot precede start.</p>':'')+preview()+(s.confirm?'<div class="pg-seasonal-confirm"><strong>Confirm '+action+'</strong><p>This changes new drafts only.</p></div>':'')+(s.error?'<p class="pg-seasonal-error" role="alert">'+esc(s.error)+'</p>':'')+(s.success?'<p class="pg-seasonal-success" role="status">'+esc(s.success)+'</p>':'')+'<div class="pg-seasonal-actions">'+(allowed()?'<button type="button" data-save '+(bad?'disabled':'')+'>'+(s.confirm?'Confirm ':'')+action+'</button>':'<p>Manager or administrator access is required.</p>')+'<button type="button" class="secondary" data-cancel>Cancel</button></div></div>';bind(b)}
+function render(b){var normal=s.type==='Normal',bad=s.startMode==='date'&&!s.startDate||s.endMode==='date'&&!s.endDate||s.endMode==='date'&&s.startMode==='date'&&s.endDate<s.startDate,action=normal?'Restore Normal 100%':s.startMode==='date'&&s.startDate>today()?'Save & Schedule':'Save & Activate';b.innerHTML='<div class="pg-seasonal"><div class="pg-team-note"><strong>Effective: '+esc(s.active.name)+' · '+profileLabel(s.active)+'</strong><br>Schedules use St. Thomas time.</div>'+holidayPanel()+eventPanel()+'<div class="pg-seasonal-picker"  role="radiogroup" aria-label="Seasonal profile">'+TYPES.map(function(t){return '<button type="button" role="radio" aria-checked="'+(s.type===t)+'" data-profile="'+t+'">'+(s.type===t?'✓ ':'')+t+(s.active.profile_type===t?' · Active':'')+'</button>'}).join('')+'</div><section><div class="pg-seasonal-pct">'+s.pct+'%</div><div class="pg-seasonal-range"><button type="button" data-step="-5" aria-label="Decrease five percent" '+(normal||s.pct<=50?'disabled':'')+'>−</button><input id="pgSeasonalRange" type="range" min="50" max="150" step="5" value="'+s.pct+'" '+(normal?'disabled':'')+' aria-label="Seasonal percentage"><button type="button" data-step="5" aria-label="Increase five percent" '+(normal||s.pct>=150?'disabled':'')+'>+</button></div><div class="pg-seasonal-marks"><span>50%</span><span>75%</span><span>100%</span><span>125%</span><span>150%</span></div>'+(normal?'<p>Normal is fixed at 100% and restores unadjusted build-tos for new drafts.</p>':'')+'</section>'+dates('start')+dates('end')+(bad?'<p class="pg-seasonal-error" role="alert">Choose valid dates. End cannot precede start.</p>':'')+preview()+(s.confirm?'<div class="pg-seasonal-confirm"><strong>Confirm '+action+'</strong><p>This changes new drafts only.</p></div>':'')+(s.error?'<p class="pg-seasonal-error" role="alert">'+esc(s.error)+'</p>':'')+(s.success?'<p class="pg-seasonal-success" role="status">'+esc(s.success)+'</p>':'')+'<div class="pg-seasonal-actions">'+(allowed()?'<button type="button" data-save '+(bad?'disabled':'')+'>'+(s.confirm?'Confirm ':'')+action+'</button>':'<p>Manager or administrator access is required.</p>')+'<button type="button" class="secondary" data-cancel>Cancel</button></div></div>';bind(b)}
 function bind(b){
+  bindEvents(b);
   var toggle=b.querySelector('[data-holiday]');
   if(toggle)toggle.onclick=function(){
     var next=paused()?'on':'off',key=storageKey('holiday-2026');
     try{localStorage.setItem(key,next);if(localStorage.getItem(key)!==next)throw Error();s.active=g.POURGRID_EFFECTIVE_SEASONAL=effective();s.error='';s.confirm=false}
     catch(e){s.error='Could not save this setting on this device.'}
-    render(b);
+    render(b);if(typeof g.render==='function')g.render();
   };
 b.querySelectorAll('[data-profile]').forEach(function(x){x.onclick=function(){select(x.dataset.profile);render(b)}});var r=b.querySelector('#pgSeasonalRange');if(r){r.oninput=function(){s.pct=Number(r.value);b.querySelector('.pg-seasonal-pct').textContent=s.pct+'%'};r.onchange=function(){render(b)}}b.querySelectorAll('[data-step]').forEach(function(x){x.onclick=function(){s.pct=Math.max(50,Math.min(150,s.pct+Number(x.dataset.step)));render(b)}});b.querySelectorAll('[data-mode]').forEach(function(x){x.onclick=function(){var v=x.dataset.mode.split(':');s[v[0]+'Mode']=v[1];render(b)}});b.querySelectorAll('[data-date]').forEach(function(x){x.onchange=function(){s[x.dataset.date+'Date']=x.value;render(b)}});b.querySelector('[data-cancel]').onclick=function(){document.getElementById('pgSeasonalModal').hidden=true};var save=b.querySelector('[data-save]');if(save)save.onclick=async function(){if(!s.confirm){s.confirm=true;render(b);return}save.disabled=true;try{var result=await saveProfile({profileType:s.type,percentageMultiplier:s.pct,startDate:s.startMode==='now'?null:s.startDate,endDate:s.endMode==='none'?null:s.endDate,calculationVersion:NORMAL.calculation_version});s.profiles=await listProfiles();s.active=resolve(s.profiles);g.POURGRID_EFFECTIVE_SEASONAL=s.active;s.confirm=false;s.error='';s.success=((result&&result.message)||s.type+' saved')+'. Existing drafts were not changed. Start a new draft to use this profile.'}catch(e){s.confirm=false;s.error='The profile could not be saved on this phone. Nothing changed.'}render(b)}}
 async function open(){styles();var m=document.getElementById('pgSeasonalModal');if(!m){m=document.createElement('div');m.id='pgSeasonalModal';m.className='pg-team-backdrop';m.innerHTML='<section class="pg-team-dialog" role="dialog" aria-modal="true" aria-labelledby="pgSeasonalTitle"><header><div><small>MANAGER TOOLS</small><h2 id="pgSeasonalTitle">Seasonal Profiles</h2><p>Adjust new-draft build-tos without changing base targets</p></div><button type="button" data-close aria-label="Close">×</button></header><div id="pgSeasonalBody">Loading…</div></section>';document.body.appendChild(m);m.querySelector('[data-close]').onclick=function(){m.hidden=true}}m.hidden=false;var b=m.querySelector('#pgSeasonalBody'),p=await listProfiles(),a=resolve(p);g.POURGRID_EFFECTIVE_SEASONAL=a;s={profiles:p,active:a,success:'',error:'',confirm:false};select(a.holiday?'Normal':a.profile_type||'Normal');render(b)}
