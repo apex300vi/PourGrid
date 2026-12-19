@@ -74,3 +74,12 @@ test('client never embeds a service secret and requires no password to enroll',(
   assert.doesNotMatch(ui,/type="password"|data-connect-events/);
   assert.match(ui,/Authorize this device/);assert.match(gate,/installTrustedDevice/);
 });
+test('owner-reviewed approvals use only a second hash and never authorize preview devices',async()=>{
+  const {approval,digest}=await import('../netlify/lib/trusted-device.mjs');
+  const id=digest(proof),entry={canEdit:true,claimUntil:now+1000};
+  const list={[digest('pourgrid-owner-approval-v1:'+id)]:entry};
+  assert.equal(approval({CONTEXT:'production'},id,list),entry);
+  assert.equal(approval({CONTEXT:'deploy-preview'},id,list),null);
+  assert.equal(approval({CONTEXT:'production'},proof,list),null);
+  assert.equal(approval({CONTEXT:'production',POURGRID_TRUSTED_DEVICES:JSON.stringify({[id]:false})},id,list),null);
+});
