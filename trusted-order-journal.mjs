@@ -25,10 +25,11 @@ export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto
       if(!result.conflictId)throw Error('Unconfirmed conflict; preserve journal');
       j.edits[0].conflict=clone(result);write(j);return clone(j);
     }
-    if(result?.status!=='acknowledged'||!Number.isSafeInteger(result.fieldRevision))throw Error('Unconfirmed edit; preserve journal');
+    const replay=result?.idempotent===true&&Number.isSafeInteger(result.revision);
+    if(result?.status!=='acknowledged'||(!Number.isSafeInteger(result.fieldRevision)&&!replay))throw Error('Unconfirmed edit; preserve journal');
     j.edits.shift();
     const next=j.edits.find(x=>x.draft===edit.draft&&x.product===edit.product&&x.field===edit.field);
-    if(next)next.expected=result.fieldRevision; // only advance on our own confirmed write, never a remote read
+    if(next&&Number.isSafeInteger(result.fieldRevision)&&!replay)next.expected=result.fieldRevision; // only advance on our own confirmed write, never a remote read
     write(j);
    }
   })().finally(()=>{flushing=null});

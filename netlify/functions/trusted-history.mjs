@@ -20,7 +20,7 @@ export async function historyPage(admin,device,limit,offset){
   // Fill the remaining page with the structured history only after exhausting
   // attributed legacy rows. The existing browser normalizer orders/dedupes both.
   const start=Math.max(0,offset-count),remaining=limit-rows.length;
-  const structured=(head=false)=>admin.from('structured_orders').select('id,workflow,created_at,submitted_at,order_lines(item_id,draft_units,submitted_units,units_per_package,inventory_items(name))',head?{count:'exact',head:true}:{})
+  const structured=(head=false)=>admin.from('structured_orders').select(head?'id':'id,workflow,created_at,submitted_at,order_lines!order_line_order_scope_fk(item_id,draft_units,submitted_units,units_per_package,inventory_items!order_line_item_org_fk(name))',head?{count:'exact',head:true}:{})
     .eq('organization_id',device.org).eq('location_id',device.location).neq('status','draft');
   const size=await structured(true);
   if(size.error||!Number.isSafeInteger(size.count))throw Error('Structured history unavailable');
