@@ -1,0 +1,23 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const store=()=>{const m=new Map();return {getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,v)}};
+test('offline count journal retries with identical identity; conflict waits for explicit choice',async()=>{
+ const {createTrustedOrderJournal}=await import('../trusted-order-journal.mjs');
+ const storage=store(),calls=[];let down=true,n=0;
+ const request=async(action,args)=>{calls.push({action,args});if(down)throw Error('offline');if(action==='update')return {status:'conflict',conflictId:'c1'};return {status:'resolved'}};
+ const build=()=>createTrustedOrderJournal({storage,key:'draft',request,makeId:()=>String(++n)});
+ let j=build();const id=j.stageEdit({draft:'d1',product:'Stoli',field:'count',value:80,expected:1});
+ await assert.rejects(j.flush(),/offline/);j=build();assert.equal(j.state().edits[0].key,id);down=false;
+ await j.flush();assert.deepEqual(calls[0],calls[1]);assert.equal(j.state().edits[0].conflict.conflictId,'c1');
+ await assert.rejects(j.review({draft:'d1',revision:2,order:{draftId:'d1'}}),/Pending/);
+ await j.chooseConflict('c1','incoming');assert.equal(j.state().edits.length,0);
+});
+test('lost finalization response retains exact reviewed order and prevents edits across restart',async()=>{
+ const {createTrustedOrderJournal}=await import('../trusted-order-journal.mjs');
+ const storage=store(),calls=[];let lost=true;
+ const request=async(action,args)=>{calls.push({action,args});if(action==='review')return {draftId:args.draft,revision:args.revision};if(lost)throw Error('response lost');return 42};
+ const build=()=>createTrustedOrderJournal({storage,key:'order',request});
+ let j=build();await j.review({draft:'d1',revision:3,order:{draftId:'d1',items:[{name:'Stoli'}]}});
+ await assert.rejects(j.finalize(),/response lost/);j=build();assert.ok(j.state().submission);
+ assert.throws(()=>j.stageEdit({draft:'d1',product:'Stoli',field:'count',value:91,expected:3}),/pending/);
+ lost=false;assert.equal(await j.finalize(),42);assert.deepEqual(calls[1],calls[2]);assert.equal(j.state().submission,null);
+});
