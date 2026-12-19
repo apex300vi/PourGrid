@@ -72,3 +72,31 @@ test('delivery exceptions affect just one line, can be uncertain and can be undo
   tap('Undo · assume full delivery');assert.match(h.text(box),/Received: 24 bottles/);
   assert.equal(w.pgDeliveryReview(p).size,0);
 });
+
+test('two mobile count views share a shortage and undo without editing orders',async()=>{
+  const a=harness(),b=harness();
+  let revision=null,exceptions=[];
+  for(const h of [a,b]){
+    const w=h.window;
+    w.pgCanMutateHistory=()=>true;w.toast=()=>{};
+    w.pgDeliveryState=()=>({revision,exceptions,connected:true,canEdit:true});
+    w.pgSaveDelivery=async(change,expected)=>{
+      if(expected!==revision)return false;
+      revision=String(Number(revision)+1);exceptions=[change];return true;
+    };
+    h.tap=async label=>{
+      const row=h.nodes[0].children.find(x=>x.children.some(y=>y.textContent===label));
+      await row.children.find(x=>x.textContent===label).onclick();
+      for(const other of [a,b]){other.window.pgDeliveryChanged();other.flush();}
+    };
+    w.pgDeliveryChanged();h.flush();
+  }
+  await a.tap('Didn’t arrive');
+  assert.match(b.text(b.nodes[0]),/Received: 0 bottles/);
+  assert.match(b.text(b.nodes[0]),/26 bottles/);
+  await b.tap('Not sure');
+  assert.match(a.text(a.nodes[0]),/Usage is on hold/);
+  await b.tap('Undo · assume full delivery');
+  assert.match(a.text(a.nodes[0]),/Received: 24 bottles/);
+  assert.match(a.text(a.nodes[0]),/50 bottles/);
+});

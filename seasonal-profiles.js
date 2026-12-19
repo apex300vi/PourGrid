@@ -71,7 +71,21 @@ function legacy(){
   }catch(e){return []}
 }
 function events(){return shared()?.rows||legacy()}
+// Keep delivery exceptions on the same location revision as the schedule.
+g.pgDeliveryState=function(){
+  var api=calendarApi(),doc=shared();
+  return {exceptions:doc?.exceptions||[],revision:doc?.revision,connected:!!(api&&doc&&lastCheck&&!unavailable),
+    canEdit:!!api?.canEdit};
+};
+g.pgSaveDelivery=async function(change,revision){
+  var state=g.pgDeliveryState();
+  if(!state.connected||!state.canEdit||state.revision!==revision||busy)return false;
+  var ok=await sync({...change,revision,action:'delivery'},true);
+  if(!ok)await sync(null,true);
+  return ok;
+};
 function notify(){
+  if(g.pgDeliveryChanged)g.pgDeliveryChanged();
   g.POURGRID_EFFECTIVE_SEASONAL=effective();
   if(typeof g.pgCalendarUpdated==='function')g.pgCalendarUpdated();
 }
