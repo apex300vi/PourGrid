@@ -49,3 +49,18 @@ test('Sapphire holiday weeks use St Thomas midnight offline, replace rather than
     assert.equal(pct('2026-12-29T04:00'),100);
   }finally{Date.now=original}
 });
+
+test('holiday comparisons subtract physical cans, preserve blanks and expire without changing drafts',()=>{
+  const context={};
+  vm.runInNewContext(html.slice(html.indexOf('function pgHolidayBenchmark'),html.indexOf('function pgHolidayReview')),context);
+  const p=Object.freeze({name:'Carib cans',unit:'Case',orderQty:22,onHand:8*24+12});
+  const cfg={mode:'caseLoose',countBasis:'units',unitsPerCase:24};
+  const check=context.pgHolidayBenchmark;
+  assert.match(check(p,'2026-12-19',cfg),/11 cases .* 3 cases needed/);
+  assert.match(check(p,'2026-12-26',cfg),/14 cases .* 6 cases needed/);
+  assert.match(check({...p,onHand:0},'2026-12-19',cfg),/11 cases needed/);
+  assert.doesNotMatch(check({...p,orderQty:null},'2026-12-19',cfg),/needed/);
+  assert.equal(check(p,'2026-12-19',{...cfg,unitsPerCase:12}),'');
+  assert.equal(check(p,'2027-01-02',cfg),'');
+  assert.match(check({name:'Bacardi Gold'},'2026-12-26'),/67.6 L/);
+});

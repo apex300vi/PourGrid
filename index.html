@@ -3830,6 +3830,46 @@ function rPendingOrderSaves(){
 
 // SBB Nov 24 PMIX plus ingredient links from the house recipes.
 // Sales are context only. Never add them to the seasonal recommendation.
+// Case coverage, not a second uplift. Take the higher of the busiest recent
+// complete week (Nov 16–Dec 13) and last holiday week, plus one recent peak day.
+// Christmas comparison includes Nov 24 excess over the other three Tuesdays.
+// Round up to whole 24-can cases. No sales dollars or raw reports in the app.
+function pgHolidayBenchmark(p,week,cfg){
+  var slot=week==="2026-12-19"?0:week==="2026-12-26"?1:-1;
+  if(slot<0)return "";
+  var name=p._catalogName||p.name;
+  var cases={
+    "Mich Ultra cans":[21,31],"Corona cans":[21,36],"Carib cans":[11,14],
+    "Heineken cans":[9,11],"Miller Lite cans":[11,15],"Coors Light cans":[12,21],
+    "Heineken 0.0 cans":[2,2],"Soca cans":[7,12],"White Claw - Black Cherry":[6,12]
+  }[name];
+  if(cases&&p.unit==="Case"&&cfg&&cfg.mode==="caseLoose"&&cfg.countBasis==="units"&&Number(cfg.unitsPerCase)===24){
+    var note="Sales comparison: "+cases[slot]+" cases on hand after delivery";
+    if(p.orderQty!==null&&Number.isFinite(p.onHand)&&p.onHand>=0){
+      var buy=Math.max(0,Math.ceil((cases[slot]*24-p.onHand)/24));
+      note+=" · "+buy+(buy===1?" case":" cases")+" needed at this count";
+    }
+    return note;
+  }
+  // v12 Recipe & Pour Cost, US fluid ounces. Partial use only; exclude
+  // shots, unknown modifiers, and recipes without a confirmed match.
+  var pk=[429,652][slot],punch=[298,469][slot],pina=[402,392][slot],vice=[23,21][slot],
+    bbc=[126,131][slot],bush=[197,190][slot];
+  var ounces={
+    "Bacardi Gold":2*pk+1.5*punch+2*[68,139][slot],
+    "Bacardi Superior":2*(pina+vice+[121,189][slot]+[184,193][slot]+[51,47][slot])+0.5*bbc,
+    "Pineapple Juice":2*pk+3*[78,98][slot],
+    "Orange Juice":pk,"Fruit Punch":4*(punch+[147,201][slot]),
+    "Coco Lopez":pk+pina+1.5*bush+bbc+0.5*vice,
+    "Pina Colada Island Oasis":3*pina+3.5*vice,
+    "Banana Island Oasis":3*bbc,"Ice Cream Island Oasis":bush,
+    "Irish Cream":1.5*bbc,"Hennessy VS":2*[10,362][slot],
+    "Tito's Handmade Vodka":2*[252,951][slot],"Stoli Vodka":2*[290,720][slot]+0.75*bush+1.5*[78,98][slot],
+    "Lunazul Blanco":2*[273,490][slot]
+  }[name];
+  if(!ounces)return "";
+  return "Last holiday week · "+(ounces*0.0295735295625).toFixed(1)+" L from matched pours only";
+}
 function pgHolidayReview(rows){
   if(!window.PourGridSeasonal||!rows.length)return null;
   var live=window.PourGridSeasonal.current();
@@ -3848,6 +3888,8 @@ function pgHolidayReview(rows){
     "Strawberry Island Oasis":"17 Miami Vices","Banana Island Oasis":"14 BBCs",
     "Pina Colada Island Oasis":"15 Piña Coladas","Passionfruit Island Oasis":"21 Passionfruit Margaritas"
   };
+  var holidayWeek=live.start_date,compare=holidayWeek==="2026-12-19"||holidayWeek==="2026-12-26";
+  if(compare)Object.assign(priority,{"Hennessy VS":"20 regular pours","Heineken 0.0 cans":"2 sold","Soca cans":"7 sold","White Claw - Black Cherry":"11 sold","Ice Cream Island Oasis":"10 Bushwackers"});
   var groups=new Map(),missing=0,reduced=0;
   rows.forEach(function(p){
     var context=priority[p._catalogName||p.name];if(!context)return;
@@ -3862,12 +3904,21 @@ function pgHolidayReview(rows){
   box.appendChild(summary);
   if(pct!==live.percentage_multiplier)box.appendChild(d("","This draft kept its original target. New drafts use "+live.percentage_multiplier+"%."));
   box.appendChild(d("","Selected items · Nov 24 Full Moon sales for reference only. Quantities below match this draft, including adjustments."));
+  if(compare){
+    var help=mk("details","pg-holiday-detail"),label=mk("summary","");
+    label.textContent=(holidayWeek==="2026-12-19"?"Christmas":"NYE")+" · How to read Aloha comparisons";
+    help.appendChild(label);
+    help.appendChild(d("","Venue-wide PMIX, not just SBB. Beer: higher of last holiday or recent peak week, plus one peak day. Christmas includes a Full Moon allowance on last year’s sales. Liters are partial recipe estimates, excluding shots. Comparisons do not change the draft. Allow for sales before delivery."));
+    box.appendChild(help);
+  }
   groups.forEach(function(lines,vendor){
     box.appendChild(d("pg-holiday-vendor",vendor));
     lines.forEach(function(line){
       var p=line.item,missing=p.orderQty===null,order=pgOrderItemVisible(p)?pgOrderLine(p,p.adjQty):p.name+" · "+(missing?"Count needed":p.adj<0?"Adjusted to zero":"At target");
       var row=d("pg-holiday-item");row.appendChild(d("",order));
       row.appendChild(d("pg-holiday-detail",(missing&&pgOrderItemVisible(p)?"Uncounted · ":"")+(p.adj<0?"Reduced · ":"")+line.context));
+      var estimate=pgHolidayBenchmark(p,holidayWeek,pgPack(p));
+      if(estimate)row.appendChild(d("pg-holiday-detail",estimate));
       box.appendChild(row);
     });
   });
