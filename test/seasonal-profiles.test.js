@@ -29,9 +29,11 @@ test('Sapphire holiday weeks use St Thomas midnight offline, replace rather than
     assert.equal(pct('2026-12-19T04:00'),150);
     const pinned=w.PourGridSeasonal.effective();
     assert.equal(pct('2026-12-26T03:59'),150);
-    assert.equal(pct('2026-12-26T04:00'),175);
+    assert.equal(pct('2026-12-26T04:00'),100);
     const nye=w.PourGridSeasonal.effective(),math=api();
-    assert.equal(math.adjustedBuildTo(125,nye.percentageMultiplier,nye),219);
+    assert.equal(nye.targetPlan,'sbb-events-v1');
+    assert.equal(math.adjustedBuildTo(125,nye.percentageMultiplier,nye),125);
+    assert.equal(math.adjustedBuildTo(125,175,nye),219); // legacy draft
     assert.equal(math.adjustedBuildTo(0,175,nye),0);
     assert.throws(()=>math.adjustedBuildTo(100,175));
     assert.throws(()=>math.adjustedBuildTo(100,175,pinned));
@@ -63,4 +65,23 @@ test('holiday comparisons subtract physical cans, preserve blanks and expire wit
   assert.equal(check(p,'2026-12-19',{...cfg,unitsPerCase:12}),'');
   assert.equal(check(p,'2027-01-02',cfg),'');
   assert.match(check({name:'Bacardi Gold'},'2026-12-26'),/67.6 L/);
+});
+
+test('Sapphire event goals respect unit basis, edited floors, zero, dates and venue',()=>{
+  const products=JSON.parse(html.split('var PG_V12_PRODUCTS=')[1].split(';')[0]);
+  const ctx={PG_SEED_PRODUCTS:products,PG_PROPERTY:{seedCatalog:'sapphire-v12',locationName:'Sapphire Beach Bar'},
+    PourGridVision:require('../pourgrid-vision.js'),pgVisionProducts:rows=>rows};
+  vm.runInNewContext(html.slice(html.indexOf('var PG_EVENT_STOCK='),html.indexOf('function pgSeasonalProfileForProduct'))+
+    html.slice(html.indexOf('function pgBeerComparison'),html.indexOf('function pgHolidayReview')),ctx);
+  const target=(name,overrides={},week='2026-12-26')=>ctx.pgEventTarget({...products.find(p=>p.name===name),...overrides},{targetPlan:'sbb-events-v1',holidayWeek:week});
+  assert.equal(target('Stoli Vodka'),180);
+  assert.equal(target('Stoli Vodka',{buildTo:200}),200);
+  assert.equal(target('Stoli Vodka',{buildTo:0}),null);
+  assert.equal(target('Stoli Vodka',{bottleMl:750}),null);
+  assert.equal(target('Bacardi Gold',{},'2026-12-19'),84);
+  assert.equal(target('Aquafina 16.9oz'),100);
+  assert.equal(target('Aquafina 16.9oz',{},'2027-01-02'),null);
+  assert.equal(target('Corona cans',{visionPackaging:{mode:'caseLoose',countBasis:'units',unitsPerCase:12}}),null);
+  ctx.PG_PROPERTY.locationName='Other venue';
+  assert.equal(target('Stoli Vodka'),null);
 });

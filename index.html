@@ -899,7 +899,7 @@ body.pg-keyboard-open{--pg-nav-height:8px}
 <script type="text/pourgrid-protected" data-pg-protected src="count-history.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="history-analytics.js?v=3"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-pipeline.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-save.js?v=1"></script>
@@ -1319,7 +1319,7 @@ function cq(p,oh){
   if(oh===""||oh===null||oh===undefined)return null;
   var onHand=Number(oh),cfg=pgPack(p),vp=pgVisionProducts([p])[0],profile=typeof pgSeasonalProfileForProduct==="function"?pgSeasonalProfileForProduct(p):{percentageMultiplier:100};
   if(!Number.isFinite(onHand)||onHand<0||!vp||!Number.isFinite(Number(vp.buildTo))||Number(vp.buildTo)<0||cfg&&cfg.mode==="invalid")return null;
-  if(typeof window!=="undefined"&&window.PourGridHistory&&profile)vp=Object.assign({},vp,{buildTo:window.PourGridHistory.adjustedBuildTo(vp.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek})});
+  if(typeof window!=="undefined"&&window.PourGridHistory&&profile)vp=Object.assign({},vp,{buildTo:profile.itemTarget??window.PourGridHistory.adjustedBuildTo(vp.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek})});
   var quantity=PourGridVision.orderQuantity(vp,onHand,cfg||{});
   return Number.isFinite(Number(quantity))&&Number(quantity)>=0?Number(quantity):null;
 }
@@ -1339,7 +1339,7 @@ function pgOrderItem(p){
   var adj=Number(S.adjustments[p.name])||0;
   var finalQty=baseQty!==null?Math.max(0,Number(baseQty)+adj):(adj>0?adj:null);
   var manual=S.adjustmentMeta[p.name]||null,breakdown=pgFinalPurchaseBreakdown(p,baseQty,manual);
-  var profile=typeof pgSeasonalProfileForProduct==="function"?pgSeasonalProfileForProduct(p):{name:"Normal",profileType:"Normal",percentageMultiplier:100},adjusted=typeof window!=="undefined"&&window.PourGridHistory&&profile?window.PourGridHistory.adjustedBuildTo(p.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek}):p.buildTo;
+  var profile=typeof pgSeasonalProfileForProduct==="function"?pgSeasonalProfileForProduct(p):{name:"Normal",profileType:"Normal",percentageMultiplier:100},adjusted=typeof window!=="undefined"&&window.PourGridHistory&&profile?profile.itemTarget??window.PourGridHistory.adjustedBuildTo(p.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek}):p.buildTo;
   return Object.assign({},p,{onHand:pgEffectiveCount(p),baseBuildTo:p.buildTo,adjustedBuildTo:adjusted,seasonalProfile:profile,orderQty:baseQty,adjQty:finalQty,adj:adj,manualAdjustmentDetails:manual,finalPurchaseBreakdown:breakdown});
 }
 function pgOrderItemVisible(p){return p.adjQty!==null&&Number(p.adjQty)>0;}
@@ -1357,8 +1357,9 @@ function pgPredictiveSuggestion(product){
       // The par fallback must land on the same number the order screen already
       // shows, so it uses the seasonally adjusted build-to. When a manager
       // profile is active the engine also stands its own month factor down.
-      buildTo=profile&&window.PourGridHistory?window.PourGridHistory.adjustedBuildTo(product.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek}):product.buildTo,
+      buildTo=profile&&window.PourGridHistory?profile.itemTarget??window.PourGridHistory.adjustedBuildTo(product.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek}):product.buildTo,
       cacheKey=product.name+"|"+String(onHand)+"|"+String(buildTo);
+  if(profile&&profile.targetPlan)return null; // Do not show competing routine suggestions during the event.
   if(Object.prototype.hasOwnProperty.call(PG_PREDICTIVE_CACHE.entries,cacheKey))return PG_PREDICTIVE_CACHE.entries[cacheKey];
   var suggestion=null;
   try{
@@ -1429,7 +1430,56 @@ function pgCaseQuantity(raw,allowHalf){
   var value=Number(text);
   return isFinite(value)&&value>=0&&value*2===Math.floor(value*2)?{valid:true,blank:false,value:value}:{valid:false,blank:false,value:0};
 }
-function pgSeasonalProfileForProduct(product){var record=pgDraftRecord(pgDraftTypeForProduct(product),false);return record&&record.seasonalProfile||pgCurrentSeasonalSnapshot();}
+// Sapphire stock goals, not purchase quantities. [Christmas, NYE] in catalog
+// build-to units. Never convert partial recipe liters into unverified packages.
+// Beer uses the buffered PMIX comparison below. Photo reserves temper spirits;
+// the water pallet was drawn down. Last year's list is a planning anchor only.
+var PG_EVENT_STOCK={
+  cases:{
+    "Aquafina 16.9oz":[75,100],"Red Bull":[18,18],"Ginger Beer 12oz can":[9,10],
+    "Canada Dry Club Soda":[9,20],"Canada Dry Ginger Ale":[9,15],"Canada Dry Tonic Water":[6,10],
+    "Coke can":[15,20],"Diet Coke can":[9,10],"Coke Zero can":[6,5],"Sprite can":[9,10],
+    "Coke 20oz Btl":[5,5],"Diet Coke 20oz Btl":[3,5],"Sprite 20oz Btl":[3,3],
+    "Reef Life cans":[23,20],"Beach Life cans":[23,20],"Surfside Lemonade":[15,15],
+    "Suncruiser Ice Tea":[15,15],"Green Ting":[3,4],
+    "Fruit Punch":[15,20],"Pineapple Juice":[15,20],"Orange Juice":[9,10],"Coco Lopez":[9,12]
+  },
+  units:{
+    "Stoli Vodka":[180,180],"Tito's Handmade Vodka":[120,144],"Cruzan Dark":[75,96],
+    "Cruzan Coconut":[54,60],"Jameson Irish Whiskey":[27,24],
+    "Bacardi Gold":[84,96],"Bacardi Superior":[150,180],"Myers's Dark Rum":[24,24],
+    "Milagro Silver":[48,60],"Lunazul Blanco":[60,72],"Don Julio Reposado":[18,30],
+    "Don Julio Blanco":[24,30],"Hennessy VS":[24,36],"Irish Cream":[27,30],
+    "Lunetta Prosecco":[54,60],"Kim Crawford Sauv Blanc":[36,36],"Joel Gott Chardonnay":[18,24],
+    "Peach Schnapps":[33,36],"Triple Sec":[27,30],"Finest Call Margarita Mix":[38,42],
+    "Finest Call Sweet & Sour":[27,36],"Crown Apple":[12,12],"Bombay Sapphire Gin":[6,6],
+    "Pina Colada Island Oasis":[108,108],"Strawberry Island Oasis":[108,108],
+    "Banana Island Oasis":[36,36],"Ice Cream Island Oasis":[18,18],
+    "Passionfruit Island Oasis":[36,36],"Lime Juice":[12,12]
+  }
+};
+function pgEventTarget(product,profile){
+  if(profile.targetPlan!=="sbb-events-v1"||!product||!(product.buildTo>0)||
+     PG_PROPERTY.seedCatalog!=="sapphire-v12"||String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar")return null;
+  var slot=["2026-12-19","2026-12-26"].indexOf(profile.holidayWeek);
+  if(slot<0)return null;
+  var name=product._catalogName||product.name,beer=pgBeerComparison(name);
+  var pair=beer||PG_EVENT_STOCK.cases[name]||PG_EVENT_STOCK.units[name];
+  if(!Array.isArray(pair))return null;
+  var seed=PG_SEED_PRODUCTS.find(function(p){return p.name===name;});
+  if(!seed||seed.unit!==product.unit||Number(seed.pack)!==Number(product.pack)||
+     Number(seed.bottleMl||0)!==Number(product.bottleMl||0))return null;
+  var info=PourGridVision.unitInfo(pgVisionProducts([product])[0]);
+  if(info.buildToBasis!==(beer||PG_EVENT_STOCK.cases[name]?"cases":"units"))return null;
+  if(beer&&(info.unitsPerCase!==24||info.countBasis!=="units"||info.mode!=="caseLoose"))return null;
+  return Math.max(Number(product.buildTo),pair[slot]);
+}
+function pgSeasonalProfileForProduct(product){
+  var record=pgDraftRecord(pgDraftTypeForProduct(product),false);
+  var profile=record&&record.seasonalProfile||pgCurrentSeasonalSnapshot();
+  var target=pgEventTarget(product,profile);
+  return target===null?profile:Object.assign({},profile,{itemTarget:target});
+}
 function pgPersistDraft(type,clearedNames){
   var drafts=pgDrafts(),record=drafts[type]||{id:pgDraftId(type),createdAt:new Date().toISOString(),seasonalProfile:pgCurrentSeasonalSnapshot()};
   var previousAdjustments=Object.assign({},record.adjustments||{}),previousMeta=Object.assign({},record.adjustmentMeta||{}),previousNote=record.note||"";
@@ -2084,7 +2134,7 @@ function pgRefreshBlankProfile(type){
   var drafts=pgDrafts(),record=drafts[type];
   if(!record||pgDraftHasMeaningfulWork(type))return;
   var next=pgCurrentSeasonalSnapshot(),prior=record.seasonalProfile;
-  if(prior&&prior.name===next.name&&prior.percentageMultiplier===next.percentageMultiplier)return;
+  if(prior&&prior.name===next.name&&prior.percentageMultiplier===next.percentageMultiplier&&prior.targetPlan===next.targetPlan)return;
   record.seasonalProfile=next;
   lsSet(PG_DRAFT_KEY,drafts);
 }
@@ -2927,8 +2977,8 @@ function rCatCount(cat,prods,isG,unified){
     var dt=mk("span","tag");dt.style.background=col.bg;dt.style.color=col.text;dt.style.fontWeight="600";dt.textContent=p.catalogId==="catalog:generic-blue-curacao"?p.dist:p.supplier||p.dist;
     tags.appendChild(dt);
     var profile=pgSeasonalProfileForProduct(p),pct=profile.percentageMultiplier;
-    var target=window.PourGridHistory&&pct!==100?window.PourGridHistory.adjustedBuildTo(p.buildTo,pct,{holidayWeek:profile.holidayWeek}):p.buildTo;
-    ap(tags,ap(mk("span","tag tgg"),"Build to: "+target+(pct!==100?" · "+pct+"%":"")));
+    var target=window.PourGridHistory&&(pct!==100||profile.itemTarget!=null)?profile.itemTarget??window.PourGridHistory.adjustedBuildTo(p.buildTo,pct,{holidayWeek:profile.holidayWeek}):p.buildTo;
+    ap(tags,ap(mk("span","tag tgg"),"Build to: "+target+(profile.itemTarget!=null?" · "+(profile.holidayWeek==="2026-12-19"?"Christmas":"NYE"):pct!==100?" · "+pct+"%":"")));
     if(p.pack>1)ap(tags,ap(mk("span","tag tgg"),"Pack: "+p.pack));
     var pgc=pgPack(p);if(pgc){
       var bt=mk("span","pg-badge");
@@ -3844,11 +3894,7 @@ function pgHolidayBenchmark(p,week,cfg){
   var slot=week==="2026-12-19"?0:week==="2026-12-26"?1:-1;
   if(slot<0)return "";
   var name=p._catalogName||p.name;
-  var cases={
-    "Mich Ultra cans":[21,31],"Corona cans":[21,36],"Carib cans":[11,14],
-    "Heineken cans":[9,11],"Miller Lite cans":[11,15],"Coors Light cans":[12,21],
-    "Heineken 0.0 cans":[2,2],"White Claw - Black Cherry":[6,12]
-  }[name];
+  var cases=pgBeerComparison(name);
   if(cases&&p.unit==="Case"&&cfg&&cfg.mode==="caseLoose"&&cfg.countBasis==="units"&&Number(cfg.unitsPerCase)===24){
     var note="Sales comparison: "+cases[slot]+" cases on hand after delivery";
     if(p.orderQty!==null&&Number.isFinite(p.onHand)&&p.onHand>=0){
@@ -3876,6 +3922,13 @@ function pgHolidayBenchmark(p,week,cfg){
   if(!ounces)return "";
   return "Last holiday week · "+(ounces*0.0295735295625).toFixed(1)+" L from matched pours only";
 }
+function pgBeerComparison(name){
+  return {
+    "Mich Ultra cans":[21,31],"Corona cans":[21,36],"Carib cans":[11,14],
+    "Heineken cans":[9,11],"Miller Lite cans":[11,15],"Coors Light cans":[12,21],
+    "Heineken 0.0 cans":[2,2],"White Claw - Black Cherry":[6,12]
+  }[name];
+}
 function pgHolidayReview(rows){
   if(!window.PourGridSeasonal||!rows.length)return null;
   var live=window.PourGridSeasonal.current();
@@ -3896,9 +3949,17 @@ function pgHolidayReview(rows){
   };
   var holidayWeek=live.start_date,compare=holidayWeek==="2026-12-19"||holidayWeek==="2026-12-26";
   if(compare)Object.assign(priority,{"Hennessy VS":"20 regular pours","Heineken 0.0 cans":"2 sold","White Claw - Black Cherry":"11 sold","Ice Cream Island Oasis":"10 Bushwackers"});
+  var pinned=rows[0].seasonalProfile,active=live.targetPlan&&pinned.targetPlan===live.targetPlan&&pinned.holidayWeek===holidayWeek;
+  var eventName=holidayWeek==="2026-12-19"?"Christmas":"NYE";
   var groups=new Map(),missing=0,reduced=0;
   rows.forEach(function(p){
-    var context=priority[p._catalogName||p.name];if(!context)return;
+    var context=priority[p._catalogName||p.name];
+    if(!context&&!(active&&p.seasonalProfile.itemTarget!=null))return;
+    if(active){
+      var info=PourGridVision.unitInfo(pgVisionProducts([p])[0]);
+      var unit=info.buildToBasis==="cases"?"cases":/Island Oasis$/.test(p._catalogName||p.name)?"cartons":"bottles";
+      context="Build to "+p.adjustedBuildTo+" "+unit+(context?" · "+context:"");
+    }
     if(p.orderQty===null)missing++;
     if(p.adj<0)reduced++;
     if(!groups.has(p.dist))groups.set(p.dist,[]);
@@ -3906,15 +3967,34 @@ function pgHolidayReview(rows){
   });
   if(!groups.size)return null;
   var box=mk("details","pg-holiday-check"),summary=mk("summary",""),pct=rows[0].seasonalProfile.percentageMultiplier;
-  summary.textContent="Holiday check · "+pct+"% target · "+missing+" to count"+(reduced?" · "+reduced+" reduced":"");
+  summary.textContent=(active?eventName+" · Individual targets": "Holiday check · "+pct+"% target")+" · "+missing+" to count"+(reduced?" · "+reduced+" reduced":"");
   box.appendChild(summary);
-  if(pct!==live.percentage_multiplier)box.appendChild(d("","This draft kept its original target. New drafts use "+live.percentage_multiplier+"%."));
-  box.appendChild(d("","Selected items · Nov 24 Full Moon sales for reference only. Quantities below match this draft, including adjustments."));
+  if(live.targetPlan&&!active){
+    box.open=true;
+    var type=pgDraftTypeForProduct(rows[0]),draft=pgDraftRecord(type,false);
+    box.appendChild(d("","This draft kept its previous targets. Switching keeps counts and adjustments. Review quantities before sending."));
+    if(pgDraftWorkState(type).hasEmailState){
+      box.appendChild(d("","Order email already prepared. This draft will keep its targets."));
+    }else if(draft){
+      var apply=mk("button","pg-add-order",{type:"button"});
+      apply.textContent="Use "+eventName+" targets";
+      apply.onclick=function(){
+        var drafts=pgDrafts(),current=drafts[type],next=pgCurrentSeasonalSnapshot();
+        if(!current||current.id!==draft.id||next.holidayWeek!==holidayWeek||!next.targetPlan||pgDraftWorkState(type).hasEmailState)return render();
+        current.seasonalProfile=next;
+        lsSet(PG_DRAFT_KEY,drafts);
+        if(pgDraftRecord(type,false)?.seasonalProfile?.targetPlan!==next.targetPlan)return toast("Could not save targets. Try again.");
+        render();
+      };
+      box.appendChild(apply);
+    }
+  }else if(!active&&pct!==live.percentage_multiplier)box.appendChild(d("","This draft kept its original target. New drafts use "+live.percentage_multiplier+"%."));
+  box.appendChild(d("","Sales counts are from Nov 24 Full Moon. Quantities below match this draft, including adjustments."));
   if(compare){
     var help=mk("details","pg-holiday-detail"),label=mk("summary","");
     label.textContent=(holidayWeek==="2026-12-19"?"Christmas":"NYE")+" · How to read Aloha comparisons";
     help.appendChild(label);
-    help.appendChild(d("","Venue-wide PMIX, not just SBB. Beer: higher of last holiday or recent peak week, plus one peak day. Christmas includes a Full Moon allowance on last year’s sales. Liters are partial recipe estimates, excluding shots. Comparisons do not change the draft. Allow for sales before delivery."));
+    help.appendChild(d("","Venue-wide PMIX, not just SBB. Beer: higher of last holiday or recent peak week, plus one peak day. Christmas includes a Full Moon allowance on last year’s sales. Liters are partial recipe estimates, excluding shots. Individual goals use regular stock as a floor. NYE estimates also account for last year’s list and visible reserves. Unlisted items use +50% at Christmas and regular stock at NYE. Allow for sales before delivery."));
     box.appendChild(help);
   }
   groups.forEach(function(lines,vendor){
@@ -3924,7 +4004,7 @@ function pgHolidayReview(rows){
       var row=d("pg-holiday-item");row.appendChild(d("",order));
       row.appendChild(d("pg-holiday-detail",(missing&&pgOrderItemVisible(p)?"Uncounted · ":"")+(p.adj<0?"Reduced · ":"")+line.context));
       var estimate=pgHolidayBenchmark(p,holidayWeek,pgPack(p));
-      if(estimate)row.appendChild(d("pg-holiday-detail",estimate));
+      if(estimate&&!(active&&estimate.startsWith("Sales comparison")))row.appendChild(d("pg-holiday-detail",estimate));
       box.appendChild(row);
     });
   });
