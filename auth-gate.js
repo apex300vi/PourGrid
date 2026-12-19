@@ -1,3 +1,4 @@
+import {installTrustedDevice} from './trusted-device-client.mjs';
 import {installCalendar} from './event-connection.mjs';
 import {createClient} from '@supabase/supabase-js';
 import {loadAuthorization} from './auth-state.mjs';
@@ -53,4 +54,4 @@ if(active.seedCatalog==='sapphire-v12'){
 }
 const {data,error}=await withTimeout(client.auth.getSession(),REQUEST_TIMEOUT_MS,'Background session timeout');if(error||!data?.session)return;const preferred=localStorage.getItem('pourgrid-selected-location')||'',result=await loadAuthorization(adapter(),data.session.user.id,preferred);if(calendar)await calendar.attach(client,result);if(!result.selected)return;const current=publishContext(result.selected,result.contexts);installOperationalApis(current);window.dispatchEvent(new CustomEvent('pourgrid:cloud-ready'));
 }catch(error){console.warn('[PourGrid cloud optional]',String(error?.message||error))}finally{if(calendar&&!window.PG_EVENT_API)window.pgRetryCalendarConnection?.().catch(()=>{})}}
-startApp().then(()=>attachExistingSession()).catch(error=>{console.error('[PourGrid startup]',error);app.hidden=false;root.hidden=true;document.body.classList.remove('pg-auth-pending','pg-booting')});
+startApp().then(()=>{if(window.PG_PROPERTY?.seedCatalog==='sapphire-v12')try{installTrustedDevice()}catch(error){console.warn('[PourGrid device optional]')}return attachExistingSession()}).catch(error=>{console.error('[PourGrid startup]',error);app.hidden=false;root.hidden=true;document.body.classList.remove('pg-auth-pending','pg-booting')});

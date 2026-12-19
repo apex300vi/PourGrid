@@ -47,6 +47,7 @@ function shared(){
   var api=calendarApi();
   if(!api){
     var ctx=g.POURGRID_AUTH_CONTEXT||{},p=g.PG_PROPERTY||{};
+    if(sapphire()){try{var trusted=JSON.parse(localStorage.getItem('pourgrid-trusted-calendar-scope-v1')||'null');if(trusted&&trusted.propertyId===(p.id||'local-sapphire'))return JSON.parse(localStorage.getItem(calendarKey(trusted))||'null')}catch(e){}}
     if(sapphire()&&p.id===ctx.locationId&&p.organizationId===ctx.organizationId&&ctx.locationId){
       try{return JSON.parse(localStorage.getItem(calendarKey({org:ctx.organizationId,id:ctx.locationId}))||'null')}catch(e){}
     }
@@ -61,7 +62,7 @@ function shared(){
 function status(){
   if(!sapphire())return '';
   var doc=shared();
-  if(!calendarApi())return doc?'Last saved schedule · reconnect in Settings':'Schedule sign-in required';
+  if(!calendarApi())return doc?'Last saved schedule · reconnect in Settings':'Device approval required · ordering works offline';
   if(unavailable||g.navigator?.onLine===false)return doc?'Offline · last saved schedule':'Schedule unavailable';
   if(!lastCheck)return 'Checking shared schedule…';
   return (doc?.paused&&today()<='2027-01-08'?'Holiday targets paused · ':'')+'Shared schedule · checked '+new Date(lastCheck).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
@@ -128,7 +129,8 @@ async function sync(change,force){
 }
 function refresh(){return sync(null,false)}
 if(g.addEventListener){
-  g.addEventListener('pourgrid:calendar-ready',()=>sync(null,true));
+  g.addEventListener('pourgrid:calendar-ready',()=>{if(calendarApi())sync(null,true);else notify()});
+  g.addEventListener('pourgrid:device-state',()=>{var statusEl=document.querySelector('[data-device-status]');if(statusEl)statusEl.textContent=g.pgTrustedDevice.state().notice;document.querySelectorAll('.pg-sync-label,.pg-schedule-status').forEach(el=>el.textContent=status())});
   g.addEventListener('online',()=>sync(null,true));
   g.addEventListener('offline',()=>{unavailable=true;notify()});
   g.addEventListener('pageshow',refresh);
@@ -139,11 +141,17 @@ if(g.addEventListener){
 function eventPanel(){
   if(!sapphire())return '';
   var api=calendarApi(),doc=shared(),edit=api&&api.canEdit&&doc&&!unavailable;
+  var device=g.pgTrustedDevice?.state?.()||{};
+  var devicePanel=api?.trustedDevice?'<p>Trusted device · automatic sync</p><button type="button" data-forget-device>Remove this device’s approval</button>':
+    !api&&g.pgTrustedDevice?'<div class="pg-party"><p>Approve once. No PourGrid login. Counting and ordering work while approval is pending.</p>'+
+      (device.id?'<p>Send this approval ID to the PourGrid owner:</p><p style="overflow-wrap:anywhere" data-device-id>'+esc(device.id)+'</p><button type="button" data-copy-device>Copy approval ID</button><button type="button" data-check-device>Check approval</button>':
+      '<button type="button" data-start-device>Authorize this device</button>')+
+      '<p role="status" data-device-status>'+esc(device.notice||'')+'</p></div>':'';
   var list=events().filter(function(e){return eventWindow(e.date).end>=today()});
   var pending=doc?legacy().filter(function(e){return eventWindow(e.date).end>=today()&&!list.some(function(x){return x.date===e.date})}):[];
   return '<section class="pg-seasonal-preview"><h3>Event Ordering</h3><p>'+esc(status())+'</p>'+
     (api?'<button type="button" data-refresh-events>Refresh schedule</button>':'')+
-    ((!api||unavailable)&&g.pgConnectCalendar?'<details><summary>Connect schedule</summary><form class="pg-party" data-connect-events><input type="email" required placeholder="PourGrid email" autocomplete="username"><input type="password" required placeholder="Password" autocomplete="current-password"><button>Connect schedule</button></form></details>':'')+
+    devicePanel+
     '<p>New drafts use the highest event increase from the Saturday before delivery. Holiday targets take priority.</p>'+
     list.map(function(e){return '<p>'+e.kind+' · '+e.date+' · +'+(e.pct-100)+'%<br>Order from '+eventWindow(e.date).start+
       (edit?' <button type="button" data-remove-party="'+e.date+'">Remove</button>':'')+'</p>'}).join('')+
@@ -158,17 +166,13 @@ function bindEvents(b){
   if(!sapphire())return;
   function message(t){b.querySelector('[data-party-msg]').textContent=t}
   function redraw(){s.active=effective();render(b)}
-  var retry=b.querySelector('[data-refresh-events]'),form=b.querySelector('[data-connect-events]');
+  var retry=b.querySelector('[data-refresh-events]');
   if(retry)retry.onclick=async function(){await sync(null,true);redraw()};
-  if(form)form.onsubmit=async function(e){
-    e.preventDefault();
-    var fields=form.querySelectorAll('input');
-    try{
-      await g.pgConnectCalendar(fields[0].value.trim(),fields[1].value);
-      await refresh();redraw();
-    }catch(err){message('Could not connect. Check your PourGrid account and connection.')}
-    finally{fields[1].value=''}
-  };
+  var start=b.querySelector('[data-start-device]'),check=b.querySelector('[data-check-device]'),copy=b.querySelector('[data-copy-device]'),forget=b.querySelector('[data-forget-device]');
+  if(start)start.onclick=async function(){try{await g.pgTrustedDevice.requestApproval();redraw()}catch{message('This browser cannot store device approval.')}};
+  if(check)check.onclick=async function(){await g.pgTrustedDevice.refresh();await sync(null,true);redraw()};
+  if(copy)copy.onclick=async function(){try{await navigator.clipboard.writeText(g.pgTrustedDevice.state().id);message('Approval ID copied.')}catch{message('Select and copy the approval ID above.')}};
+  if(forget)forget.onclick=async function(){if(!confirm('Remove authorization from this device? Your counts will stay on this device.'))return;try{await g.pgTrustedDevice.forget();redraw()}catch{message('Could not remove authorization. Try again when online.')}};
   var api=calendarApi(),original=shared(),add=b.querySelector('[data-add-party]');
   if(!add||!api?.canEdit||!original)return;
   async function change(date,item){

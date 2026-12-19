@@ -23,6 +23,7 @@ export function installCalendar(config,adapter,preferred){
     storageKey:'pourgrid-event-session-v1',detectSessionInUrl:false,persistSession:true,autoRefreshToken:true
   }});
   async function attach(client,verified){
+    if(window.PG_EVENT_API?.trustedDevice)return true;
     const {data}=await client.auth.getSession();
     if(!data?.session)return false;
     const user=data.session.user.id;
@@ -43,9 +44,5 @@ export function installCalendar(config,adapter,preferred){
     window.dispatchEvent(new CustomEvent('pourgrid:calendar-ready'));
     return true;
   }
-  window.pgConnectCalendar=async(email,password)=>{
-    const {error}=await separate.auth.signInWithPassword({email,password});
-    if(error||!await attach(separate))throw new Error('Calendar account unavailable');
-  };
   return {attach,restore:()=>attach(separate)};
 }
