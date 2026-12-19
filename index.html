@@ -906,7 +906,7 @@ body.pg-keyboard-open{--pg-nav-height:8px}
 <script type="text/pourgrid-protected" data-pg-protected src="count-history.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="history-analytics.js?v=3"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.3"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.4"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-pipeline.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-save.js?v=1"></script>
@@ -1015,7 +1015,7 @@ var PG_CUSTOM_ITEMS=PourGridPropertyCatalog.readItems(PG_STORE);
 // Keep paused seed names reserved so saved custom items cannot reintroduce them.
 function pgActiveCatalog(){
   var rows=PourGridPropertyCatalog.buildCatalog(PG_SEED_PRODUCTS,PG_CUSTOM_ITEMS);
-  if(PG_PROPERTY.seedCatalog!=="sapphire-v12"||String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar")return rows;
+  if(PG_PROPERTY.seedCatalog!=="sapphire-v12"||(String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar"&&!globalThis.PourGridSeasonal?.isSapphire?.()))return rows;
   return rows.filter(function(p){return p.name!=="Soca cans";});
 }
 var PRODUCTS=pgActiveCatalog().map(function(x){var product=Object.assign({},x);product._catalogName=x.name;product.catalogId=PourGridProductPersistence.stableId(product);return product;});
@@ -1501,7 +1501,7 @@ function pgJanuaryTarget(product,name,beer){
 }
 function pgEventTarget(product,profile){
   if(profile.targetPlan!=="sbb-events-v1"||!product||!(product.buildTo>0)||
-     PG_PROPERTY.seedCatalog!=="sapphire-v12"||String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar")return null;
+     PG_PROPERTY.seedCatalog!=="sapphire-v12"||(String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar"&&!globalThis.PourGridSeasonal?.isSapphire?.()))return null;
   var slot=["2026-12-19","2026-12-26","2027-01-02"].indexOf(profile.holidayWeek);
   if(slot<0)return null;
   var name=product._catalogName||product.name,beer=pgBeerComparison(name);
@@ -2861,7 +2861,12 @@ function pgCalendarUpdated(){
 }
 function pgLevelBanner(type){
   if(!window.PourGridSeasonal||!window.PourGridSeasonal.current)return null;
-  var live=window.PourGridSeasonal.current(),drafts=pgDrafts();
+  var live=window.PourGridSeasonal.current();
+  if(live.holiday)(type?[type]:["bar","merchants"]).forEach(pgRefreshBlankProfile);
+  var drafts=pgDrafts();
+  if(window.PourGridSeasonal.holidayPaused?.()&&!live.holiday&&!drafts.bar?.seasonalProfile?.holidayWeek&&!drafts.merchants?.seasonalProfile?.holidayWeek){
+    return d("pg-level pg-level-review","Holiday ordering paused · Review Settings → Seasonal Profiles before sending.");
+  }
   var syncLabel=window.PourGridSeasonal.status?.();
   var types=type?[type]:["bar","merchants"],different=false;
   var details=types.map(function(key){
@@ -4105,7 +4110,7 @@ function pgHolidayReview(rows){
 function pgPeakReview(rows,type){
   var day=new Date(Date.now()-14400000).toISOString().slice(0,10);
   if(day<"2027-01-09"||day>"2027-04-30"||PG_PROPERTY.seedCatalog!=="sapphire-v12"||
-     String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar"||
+     (String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar"&&!globalThis.PourGridSeasonal?.isSapphire?.())||
      !rows.length||rows[0].seasonalProfile?.targetPlan||window.POURGRID_EFFECTIVE_SEASONAL?.targetPlan||
      pgDraftWorkState(type).hasEmailState)return null;
   var panel=d("pg-order-suggestion"),found=0;
