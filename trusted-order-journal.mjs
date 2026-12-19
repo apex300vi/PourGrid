@@ -1,6 +1,5 @@
 // Durable client journal for the guarded shared-order protocol.
-// This module is intentionally not wired to production count forms until the
-// existing local drafts have been reconciled and every package shape is covered.
+
 const clone=value=>JSON.parse(JSON.stringify(value));
 export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto.randomUUID()}){
  const empty=()=>({edits:[],review:null,submission:null});
@@ -34,6 +33,12 @@ export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto
    }
   })().finally(()=>{flushing=null});
   return flushing;
+ }
+ async function recheckConflict(id){
+  const j=load(),item=j.edits[0];
+  if(flushing||submitting||!id||item?.conflict?.conflictId!==id)throw Error('Conflict changed');
+  delete item.conflict;write(j);
+  return flush();
  }
  async function chooseConflict(id,resolution){
   if(flushing||submitting)throw Error('Wait for current sync');
@@ -69,5 +74,9 @@ export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto
   })().finally(()=>{submitting=null});
   return submitting;
  }
- return Object.freeze({stageEdit,flush,chooseConflict,review,finalize,state:()=>clone(load())});
+ function releaseRejected(){
+  if(submitting||flushing)throw Error('Request in progress');
+  const j=load();j.submission=null;j.review=null;write(j);
+ }
+ return Object.freeze({releaseRejected,stageEdit,flush,recheckConflict,chooseConflict,review,finalize,state:()=>clone(load())});
 }

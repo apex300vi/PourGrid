@@ -1629,7 +1629,7 @@ function pgPaintConnectivity(){
   var state=S.connectivity;
   var label=state==="online"?"Connected":state==="offline"?"Offline":"Checking";
   var colour=state==="online"?"#34C759":state==="offline"?"#FF3B30":"#F5A623";
-  document.querySelectorAll(".sync-pill").forEach(function(pill){var dot=pill.querySelector(".sdot"),text=pill.querySelector(".sync-lbl");if(dot)dot.style.cssText="background:"+colour+";color:"+colour+";";if(text)text.textContent=label;});
+  document.querySelectorAll(".sync-pill").forEach(function(pill){var dot=pill.querySelector(".sdot"),text=pill.querySelector(".sync-lbl");if(dot)dot.style.cssText="background:"+colour+";color:"+colour+";";if(text)text.textContent=window.pgManagedOrders?(["bar","merchants"].every(function(t){return window.pgManagedOrders.status(t).status==="synced";})?"Orders synced":"Check sync"):label;});
   pgPaintDraftAttention();
   if(typeof s5SetOffline==="function")s5SetOffline();
 }
@@ -1666,8 +1666,8 @@ function pgOpenDraftAttention(attention){
     s4Sheet(name+" draft",detail,'<div class="pg-settings-group"><div><button type="button" class="pg-settings-row" id="pgOpenAttentionDraft"><span class="pg-settings-icon" aria-hidden="true">↗</span><div><strong>Open '+name+' draft</strong><small>No entries will be changed</small></div><b aria-hidden="true">›</b></button></div></div>',{returnFocus:document.getElementById("pgDraftAttention")});
     setTimeout(function(){var open=document.getElementById("pgOpenAttentionDraft");if(open)open.onclick=function(){s4CloseSheet();pgApplyRoute(attention.type==="merchants"?"merchants":"bar");};},0);return;
   }
-  var rows=conflicts.map(function(conflict,index){var product=conflict.productKey==="$workflow"?"Order note":conflict.productKey,field=conflict.fieldKey==="count"?"Count":conflict.fieldKey.replace(/_/g," ");return '<article class="pg-conflict-row"><div class="pg-conflict-title"><strong>'+pgEsc(product)+'</strong><small>'+pgEsc(field)+'</small></div><div class="pg-conflict-choice"><span>Saved for everyone</span><strong>'+pgEsc(pgConflictValue(conflict.serverValue,conflict))+'</strong></div><div class="pg-conflict-choice incoming"><span>On this device</span><strong>'+pgEsc(pgConflictValue(conflict.incomingValue,conflict))+'</strong></div><div class="pg-conflict-actions"><button type="button" data-conflict-index="'+index+'" data-choice="server">Keep saved</button><button type="button" class="primary" data-conflict-index="'+index+'" data-choice="incoming">Use this device</button></div></article>';}).join("");
-  s4Sheet("Choose the correct "+name.toLowerCase()+" values","You changed these products on this phone after another device saved a different count. Choose which count to keep.",'<div class="pg-conflict-list">'+rows+'</div>',{returnFocus:document.getElementById("pgDraftAttention")});
+  var rows=conflicts.map(function(conflict,index){var product=conflict.productKey==="$workflow"?"Order note":conflict.productKey,field=conflict.fieldKey==="count"?"Count":conflict.fieldKey.replace(/_/g," ");return '<article class="pg-conflict-row"><div class="pg-conflict-title"><strong>'+pgEsc(product)+'</strong><small>'+pgEsc(field)+'</small></div><div class="pg-conflict-choice"><span>Saved for everyone</span><strong>'+pgEsc(pgConflictValue(conflict.serverValue,conflict))+'</strong></div><div class="pg-conflict-choice incoming"><span>'+(window.pgManagedOrders?"Incoming value":"On this device")+'</span><strong>'+pgEsc(pgConflictValue(conflict.incomingValue,conflict))+'</strong></div><div class="pg-conflict-actions"><button type="button" data-conflict-index="'+index+'" data-choice="server">Keep saved</button><button type="button" class="primary" data-conflict-index="'+index+'" data-choice="incoming">'+(window.pgManagedOrders?"Use incoming":"Use this device")+'</button></div></article>';}).join("");
+  s4Sheet("Choose the correct "+name.toLowerCase()+" values","Two devices saved different values. Choose which count to keep.",'<div class="pg-conflict-list">'+rows+'</div>',{returnFocus:document.getElementById("pgDraftAttention")});
   setTimeout(function(){document.querySelectorAll("[data-conflict-index]").forEach(function(button){button.onclick=function(){var all=document.querySelectorAll("[data-conflict-index]"),conflict=conflicts[Number(button.dataset.conflictIndex)];all.forEach(function(x){x.disabled=true;});button.textContent="Saving…";PourGridSharedDraft.resolveConflict(attention.type,conflict.id||null,button.dataset.choice,conflict.productKey,conflict.fieldKey).then(function(){s4CloseSheet();toast("Saved value updated");var next=pgDraftAttentionState();if(next&&next.status==="conflict")setTimeout(function(){pgOpenDraftAttention(next);},120);},function(){all.forEach(function(x){x.disabled=false;});button.textContent=button.dataset.choice==="server"?"Keep saved":"Use this device";toast("Nothing changed — try again");});};});},0);
 }
 function pgSetConnectivity(state){
@@ -2186,6 +2186,7 @@ function pgSession(){
 function pgSaveSession(s){PG_STORE.setItem("pourgrid-session",JSON.stringify(s));}
 function pgProductSet(type){return type==="merchants"?MER:BAR;}
 function pgClearProductCounts(type){
+  if(typeof window!=="undefined"&&window.pgManagedOrders)return;
   var prods=pgProductSet(type),nc=Object.assign({},S.counts);
   prods.forEach(function(p){
     delete nc[p.name];
@@ -2380,6 +2381,7 @@ function pgClearWorkflowDraft(type,options){
 
 function pgClearOrderName(type){return type==="merchants"?"Merchants":"Bar";}
 function pgClearActiveOrder(type){
+  if(typeof window!=="undefined"&&window.pgManagedOrders)return window.pgManagedOrders.clear(type);
   if(!pgDraftHasMeaningfulWork(type))return;
   pgClearWorkflowDraft(type);
   if(typeof window!=="undefined"&&window.PourGridSharedDraft&&typeof window.PourGridSharedDraft.startFresh==="function")window.PourGridSharedDraft.startFresh(type).catch(function(error){console.warn("[PourGrid clear draft]",String(error&&error.message||error));});
@@ -3941,6 +3943,7 @@ function pgSyncStagedOrder(record,options){
   });
 }
 function pgSubmitOrderSave(entry,activeType,isG){
+  if(window.pgManagedOrders)return window.pgManagedOrders.submit(entry,activeType).catch(function(error){toast("Save not confirmed. Check sync and review again.");throw error;});
   if(!window.PourGridOrderSave){
     var missing=new Error("The order save module did not load. Reload PourGrid and try again.");
     pgReportOrderSaveFailure(entry,missing);
@@ -4156,6 +4159,7 @@ function pgPeakReview(rows,type){
 function rOrderTab(prods,dists,dk,isG){
   var accent=isG?"#4AD3B0":"#59C7EA";
   var sharedType=isG?"merchants":"bar";
+  var sharedReview=window.pgManagedOrders&&window.pgManagedOrders.token(sharedType);
   var WI_PRODS2=["Finest Call Grenadine","Finest Call Margarita Mix","Finest Call Sweet & Sour","Stoli Vodka","Stoli Oranj","Stoli Raz","Stoli Blu","Bacardi Superior","Bacardi Gold","Bacardi Pineapple","Bombay Sapphire Gin","Hendrick's Gin","Jack Daniel's Old No. 7","Dewars White Label","Milagro Silver","Hennessy VS","Sabroso Coffee Liqueur","Blue Curacao","Manon Rose","Soca cans","Reef Life cans","Beach Life cans","White Claw - Black Cherry","Florida's Natural OJ","Florida's Natural Fruit Splash","Florida's Natural Cranberry","Florida's Natural Kiwi","Gatorade Fruit Punch 20oz","Gatorade Glacier Freeze","Gatorade Fierce Grape","Gatorade Lemon Lime","Gatorade Orange 20oz","Mountain Dew 20oz Btl","Pepsi 20oz Btl","Diet Pepsi 20oz Btl","Cherry Pepsi 20oz Btl","A&W Root Beer can","Canada Dry Tonic Water","Canada Dry Club Soda","Canada Dry Ginger Ale","Dr. Pepper can","Diet Dr. Pepper can","Sunkist Orange can","Brisk Ice Tea 20oz","Bubly Blackberry","Bubly Strawberry","Bubly Lime","Aquafina 16.9oz"];
 
   var reviewed=prods.map(pgOrderItem),items=reviewed.filter(pgOrderItemVisible);
@@ -4391,6 +4395,7 @@ function rOrderTab(prods,dists,dk,isG){
 
   var btnWrap=mk("div","s6-savebar");
   var saveBtn=mk("button",isG?"savebtn green":"savebtn",{onclick:function(){
+    if(window.pgManagedOrders&&(!sharedReview||sharedReview!==window.pgManagedOrders.token(sharedType))){toast("Check sync and review the latest quantities before saving.");render();return;}
     var saveItems=items.map(function(p){var base=p.orderQty,adj=p.adj,manual=p.manualAdjustmentDetails||null,final=p.adjQty;return Object.assign({},p,{productId:PourGridOrderPipeline.id(p),inventoryMetric:PourGridCountHistory.metric(p,pgPack(p)),calculatedOrderQty:base===null?0:base,manualAdjustment:adj,manualAdjustmentDetails:manual,finalPurchaseBreakdown:pgFinalPurchaseBreakdown(p,base,manual),finalOrderQty:final,orderQty:final});});
     if(!saveItems.length){toast("No items to order");return;}
     var emails=pgCurrentEmailBodies(),status=pgEmailStatus()[dk]||{};
@@ -5090,6 +5095,7 @@ var countSyncTimer=null;
 
 async function loadRemoteCounts(){
   if(!window.PourGridSharedDraft)return null;
+  if(window.pgManagedOrders){await window.pgManagedOrders.init();return null;}
   await window.PourGridSharedDraft.init();
   return {counts:S.counts,updatedAt:Date.now()};
 }
@@ -5104,7 +5110,7 @@ function schedulePush(counts){
   // safety net, but no shared refresh gets a three-second window to restore an old value.
   pushCounts(counts);
   if(countSyncTimer)clearTimeout(countSyncTimer);
-  countSyncTimer=setTimeout(function(){pushCounts(counts);},3000);
+  countSyncTimer=setTimeout(function(){pushCounts(window.pgManagedOrders?S.counts:counts);},3000);
 }
 
 async function syncCounts(showToast2){

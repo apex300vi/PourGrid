@@ -18,6 +18,12 @@ export function installTrustedDevice(){
     const p=window.PG_PROPERTY||{};
     if(!doc?.trusted||!doc.org||!doc.location||
       (p.id&&p.id!=='local-sapphire'&&p.id!==doc.location))return false;
+    if(typeof window.pgDraftHasMeaningfulWork==='function'){
+      const localWork=!!window.pgPendingOrderSaves?.().length||['bar','merchants'].some(type=>window.pgDraftHasMeaningfulWork(type));
+      post('/api/trusted-order',{action:'status',args:{localWork}}).then(({data})=>{
+        if(active?.org===doc.org&&active.id===doc.location&&data?.mapped)window.pgOrderCheckin?.(doc,data,post);
+      }).catch(()=>{});
+    }
     if(active?.org===doc.org&&active?.id===doc.location&&active.canEdit===doc.canEdit&&window.PG_EVENT_API===active)return true;
     active=Object.freeze({org:doc.org,id:doc.location,canEdit:doc.canEdit===true,trustedDevice:true,
       async request(change){
