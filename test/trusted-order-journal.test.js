@@ -21,3 +21,12 @@ test('lost finalization response retains exact reviewed order and prevents edits
  assert.throws(()=>j.stageEdit({draft:'d1',product:'Stoli',field:'count',value:91,expected:3}),/pending/);
  lost=false;assert.equal(await j.finalize(),42);assert.deepEqual(calls[1],calls[2]);assert.equal(j.state().submission,null);
 });
+test('replayed update without fieldRevision drains once without treating a draft revision as a field version',async()=>{
+ const {createTrustedOrderJournal}=await import('../trusted-order-journal.mjs');
+ let n=0;const calls=[];
+ const j=createTrustedOrderJournal({storage:store(),key:'replay',makeId:()=>String(++n),request:async(_,args)=>{
+   calls.push(args);return calls.length===1?{status:'acknowledged',idempotent:true,revision:15}:{status:'conflict',conflictId:'preserved'};
+ }});
+ for(const value of [10,11])j.stageEdit({draft:'d',product:'Stoli',field:'count',expected:3,value});
+ await j.flush();assert.equal(calls[1].expected,3);assert.equal(j.state().edits.length,1);assert.equal(j.state().edits[0].conflict.conflictId,'preserved');
+});

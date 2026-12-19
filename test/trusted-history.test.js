@@ -23,3 +23,10 @@ test('trusted history client never activates cloud writes or anonymous RPC',()=>
  const src=fs.readFileSync('trusted-device-client.mjs','utf8'),html=fs.readFileSync('index.html','utf8');
  assert.match(src,/post\('\/api\/trusted-history'/);assert.match(src,/pourgrid:trusted-history-ready/);assert.doesNotMatch(src,/POURGRID_ORDER_API|POURGRID_SHARED_DRAFT_API|SERVICE_ROLE_KEY/);assert.match(html,/pourgrid:trusted-history-cleared/);
 });
+test('structured history count avoids embedded joins and rows use unambiguous scoped foreign keys',async()=>{
+ const {historyPage}=await import('../netlify/functions/trusted-history.mjs');const calls=[];
+ await historyPage(database(calls),device,20,0);
+ const selects=calls.filter(c=>c[0]==='select');
+ assert.equal(selects[2][1],'id');assert.match(selects[3][1],/order_lines!order_line_order_scope_fk\(/);
+ assert.match(selects[3][1],/inventory_items!order_line_item_org_fk\(/);
+});
