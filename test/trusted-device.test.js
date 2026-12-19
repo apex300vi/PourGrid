@@ -83,3 +83,13 @@ test('owner-reviewed approvals use only a second hash and never authorize previe
   assert.equal(approval({CONTEXT:'production'},proof,list),null);
   assert.equal(approval({CONTEXT:'production',POURGRID_TRUSTED_DEVICES:JSON.stringify({[id]:false})},id,list),null);
 });
+test('deploy runtime context chooses canonical production and rejects preview or alpha',async()=>{
+  const {runtimeEnvironment}=await import('../netlify/lib/trusted-device.mjs');
+  const canonical=req('/api/trusted-device',{action:'status'});
+  const site={id:'34c05d8a-8d04-4d4e-b13b-9665a208eaca'};
+  assert.equal(runtimeEnvironment(canonical,{site,deploy:{context:'production'}},{}).CONTEXT,'production');
+  assert.equal(runtimeEnvironment(canonical,{site,deploy:{context:'deploy-preview'}},{}).CONTEXT,'deploy-preview');
+  assert.equal(runtimeEnvironment(canonical,{},{}).CONTEXT,'production');
+  assert.equal(runtimeEnvironment(new Request('https://pourgrid-alpha.netlify.app/api/trusted-device'),{deploy:{context:'production'}},{}).CONTEXT,'deploy-preview');
+  assert.equal(runtimeEnvironment(new Request('https://deploy-preview-110--pourgrid.netlify.app/api/trusted-device'),{},{}).CONTEXT,'deploy-preview');
+});
