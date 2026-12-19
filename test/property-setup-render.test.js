@@ -91,6 +91,7 @@ function harness(property,options){
     pgEsc:value=>String(value==null?'':value)
   });
   const source=slice('function mk(tag,cls,attrs)','// Custom brand mark')
+    +slice('function pgActiveCatalog()', 'var PRODUCTS=pgActiveCatalog()')
     +slice('function pgUsesSapphireBranding()','function rHome()')
     +slice('function rHome()','window.addEventListener("pourgrid:shared-draft"')
     +slice('function rHdr()','function rNav()')

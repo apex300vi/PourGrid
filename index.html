@@ -1005,7 +1005,13 @@ var PG_V12_PRODUCTS=[{"name":"Stoli Vodka","dist":"Bellows/WI","cat":"Vodka","bu
 // its own list during onboarding.
 var PG_SEED_PRODUCTS=PG_PROPERTY.seedCatalog==="sapphire-v12"?PG_V12_PRODUCTS:[];
 var PG_CUSTOM_ITEMS=PourGridPropertyCatalog.readItems(PG_STORE);
-var PRODUCTS=PourGridPropertyCatalog.buildCatalog(PG_SEED_PRODUCTS,PG_CUSTOM_ITEMS).map(function(x){var product=Object.assign({},x);product._catalogName=x.name;product.catalogId=PourGridProductPersistence.stableId(product);return product;});
+// Keep paused seed names reserved so saved custom items cannot reintroduce them.
+function pgActiveCatalog(){
+  var rows=PourGridPropertyCatalog.buildCatalog(PG_SEED_PRODUCTS,PG_CUSTOM_ITEMS);
+  if(PG_PROPERTY.seedCatalog!=="sapphire-v12"||String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar")return rows;
+  return rows.filter(function(p){return p.name!=="Soca cans";});
+}
+var PRODUCTS=pgActiveCatalog().map(function(x){var product=Object.assign({},x);product._catalogName=x.name;product.catalogId=PourGridProductPersistence.stableId(product);return product;});
 
 var PG_CASE_BUILD_TO_PRODUCTS={
   "Florida's Natural OJ":true,
@@ -2334,7 +2340,7 @@ function pgSetupComplete(){return pgVendorNames().length>0&&PRODUCTS.length>0;}
 
 function pgRebuildCatalog(){
   PG_CUSTOM_ITEMS=PourGridPropertyCatalog.readItems(PG_STORE);
-  var next=PourGridPropertyCatalog.buildCatalog(PG_SEED_PRODUCTS,PG_CUSTOM_ITEMS).map(function(x){
+  var next=pgActiveCatalog().map(function(x){
     var product=Object.assign({},x);product._catalogName=x.name;product.catalogId=PourGridProductPersistence.stableId(product);return product;
   });
   next.forEach(function(product){
@@ -3841,7 +3847,7 @@ function pgHolidayBenchmark(p,week,cfg){
   var cases={
     "Mich Ultra cans":[21,31],"Corona cans":[21,36],"Carib cans":[11,14],
     "Heineken cans":[9,11],"Miller Lite cans":[11,15],"Coors Light cans":[12,21],
-    "Heineken 0.0 cans":[2,2],"Soca cans":[7,12],"White Claw - Black Cherry":[6,12]
+    "Heineken 0.0 cans":[2,2],"White Claw - Black Cherry":[6,12]
   }[name];
   if(cases&&p.unit==="Case"&&cfg&&cfg.mode==="caseLoose"&&cfg.countBasis==="units"&&Number(cfg.unitsPerCase)===24){
     var note="Sales comparison: "+cases[slot]+" cases on hand after delivery";
@@ -3889,7 +3895,7 @@ function pgHolidayReview(rows){
     "Pina Colada Island Oasis":"15 Piña Coladas","Passionfruit Island Oasis":"21 Passionfruit Margaritas"
   };
   var holidayWeek=live.start_date,compare=holidayWeek==="2026-12-19"||holidayWeek==="2026-12-26";
-  if(compare)Object.assign(priority,{"Hennessy VS":"20 regular pours","Heineken 0.0 cans":"2 sold","Soca cans":"7 sold","White Claw - Black Cherry":"11 sold","Ice Cream Island Oasis":"10 Bushwackers"});
+  if(compare)Object.assign(priority,{"Hennessy VS":"20 regular pours","Heineken 0.0 cans":"2 sold","White Claw - Black Cherry":"11 sold","Ice Cream Island Oasis":"10 Bushwackers"});
   var groups=new Map(),missing=0,reduced=0;
   rows.forEach(function(p){
     var context=priority[p._catalogName||p.name];if(!context)return;
