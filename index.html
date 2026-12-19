@@ -906,7 +906,7 @@ body.pg-keyboard-open{--pg-nav-height:8px}
 <script type="text/pourgrid-protected" data-pg-protected src="count-history.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="history-analytics.js?v=3"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.5"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.6"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-pipeline.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-save.js?v=1"></script>
@@ -2901,7 +2901,7 @@ function pgLevelBanner(type){
   var party=live.partyDate||(!live.holiday&&types.some(function(key){return String(drafts[key]?.seasonalProfile?.targetPlan||"").startsWith("party:");}));
   var title=live.partyDate?live.name+" · "+live.partyDate+" · +"+(live.percentage_multiplier-100)+"%":
     live.holiday?(live.start_date==="2026-12-19"?"Christmas & Full Moon":pgEventLabel(live.start_date))+" · "+dates[live.start_date]:"Saved event draft";
-  ap(box,d("pg-level-kicker",(party?"Event Ordering":"Holiday Ordering")+" · v12.19.2"),
+  ap(box,d("pg-level-kicker",(party?"Event Ordering":"Holiday Ordering")+" · v12.19.3"),
      d("pg-level-title",title),
      d("",details.join("  ·  ")));
   if(syncLabel)box.appendChild(d("pg-sync-label",syncLabel));

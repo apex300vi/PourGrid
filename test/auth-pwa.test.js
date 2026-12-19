@@ -14,7 +14,7 @@ test('PourGrid has no user-facing login gate',()=>{
 
 test('dashboard starts before optional cloud session attachment',()=>{
   const gate=read('auth-gate.js');
-  assert.match(gate,/startApp\(\)\.then\(\(\)=>attachExistingSession\(\)\)/);
+  assert.match(gate,/startApp\(\)\.then\(\(\)=>\{[\s\S]*?installTrustedDevice\(\)[\s\S]*?return attachExistingSession\(\)\}\)/);
   assert.match(gate,/app\.hidden=false;root\.hidden=true/);
   assert.match(gate,/boot\.settle\('dashboard-visible'\)/);
 });

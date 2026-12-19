@@ -1,5 +1,6 @@
 import {getStore} from '@netlify/blobs';
 import {createClient} from '@supabase/supabase-js';
+import {trustedDevice} from '../lib/trusted-device.mjs';
 
 const reply=(status,data={})=>Response.json(data,{status,headers:{'cache-control':'private, no-store'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -20,10 +21,11 @@ function valid(row){
     ['Full Moon','Big event'].includes(row.kind)&&[115,125,135,150].includes(row.pct);
 }
 // One versioned calendar document per location. Only a matching revision can replace it.
-export async function schedule(request,authorize=member,openStore=getStore){
+export async function schedule(request,authorize=member,openStore=getStore,deviceAuthorize=trustedDevice){
   if(request.method!=='POST')return reply(405);
   const token=request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
-  if(!token)return reply(401);
+  let device=null;
+  if(!token){try{device=await deviceAuthorize(request,openStore)}catch{return reply(503)}if(!device)return reply(401);}
   const input=await request.json().catch(()=>null);
   const {org,location,action,revision,rows}=input||{};
   if(typeof org!=='string'||typeof location!=='string'||!uuid.test(org)||!uuid.test(location)||!['read','save','delivery'].includes(action))return reply(400);
@@ -34,7 +36,8 @@ export async function schedule(request,authorize=member,openStore=getStore){
   if(write&&(!Array.isArray(rows)||rows.length>150||!rows.every(valid)||new Set(rows.map(e=>e.date)).size!==rows.length||
     !(revision===null||typeof revision==='string'&&revision.length>0&&revision.length<256)))return reply(400);
   try{
-    if(!await authorize(token,org,location,write||delivery))return reply(403);
+    if(token?!await authorize(token,org,location,write||delivery):
+      device.org!==org||device.location!==location||((write||delivery)&&!device.canEdit))return reply(403);
     const store=openStore({name:process.env.CONTEXT==='production'?'event-calendar':'event-calendar-preview',consistency:'strong'});
     const key=org+'/'+location;
     if(write||delivery){
