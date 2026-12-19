@@ -4,7 +4,7 @@ const pendingKey='pourgrid-device-pending-v1',scopeKey='pourgrid-trusted-calenda
 const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 const valid=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 export function installTrustedDevice(){
-  let pending=null,working=null,active=null,notice='';
+  let pending=null,working=null,active=null,notice='',historyApi=null;
   try{const p=JSON.parse(localStorage.getItem(pendingKey)||'null');if(valid(p?.proof)&&valid(p?.id))pending=p}catch{}
   const tell=()=>window.dispatchEvent(new CustomEvent('pourgrid:device-state'));
   function state(){return {id:pending?.id||null,trusted:!!active,notice}};
@@ -25,6 +25,12 @@ export function installTrustedDevice(){
         catch(error){if(error.status===401||error.status===403)refresh().catch(()=>{});throw error}
       }});
     window.PG_EVENT_API=active;
+    // This is deliberately a history reader, not a cloud-write session.
+    if(!window.POURGRID_HISTORY_API||window.POURGRID_HISTORY_API===historyApi){
+      historyApi=Object.freeze({list:(limit=100,offset=0)=>post('/api/trusted-history',{limit,offset})});
+      window.POURGRID_HISTORY_API=historyApi;
+      window.dispatchEvent(new CustomEvent('pourgrid:trusted-history-ready'));
+    }
     try{localStorage.setItem(scopeKey,JSON.stringify({org:doc.org,id:doc.location,propertyId:p.id||'local-sapphire'}))}catch{}
     window.dispatchEvent(new CustomEvent('pourgrid:calendar-ready'));
     return true;
@@ -33,6 +39,8 @@ export function installTrustedDevice(){
     const wasActive=!!active;
     if(active&&window.PG_EVENT_API===active)delete window.PG_EVENT_API;
     active=null;
+    if(historyApi&&window.POURGRID_HISTORY_API===historyApi){delete window.POURGRID_HISTORY_API;window.dispatchEvent(new CustomEvent('pourgrid:trusted-history-cleared'));}
+    historyApi=null;
     try{const scope=JSON.parse(localStorage.getItem(scopeKey)||'null');if(scope){localStorage.removeItem('pourgrid-calendar-v1:'+scope.org+':'+scope.id);localStorage.removeItem(scopeKey)}}catch{}
     if(wasActive)window.dispatchEvent(new CustomEvent('pourgrid:calendar-ready'));
   }

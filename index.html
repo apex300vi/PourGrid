@@ -2901,7 +2901,7 @@ function pgLevelBanner(type){
   var party=live.partyDate||(!live.holiday&&types.some(function(key){return String(drafts[key]?.seasonalProfile?.targetPlan||"").startsWith("party:");}));
   var title=live.partyDate?live.name+" · "+live.partyDate+" · +"+(live.percentage_multiplier-100)+"%":
     live.holiday?(live.start_date==="2026-12-19"?"Christmas & Full Moon":pgEventLabel(live.start_date))+" · "+dates[live.start_date]:"Saved event draft";
-  ap(box,d("pg-level-kicker",(party?"Event Ordering":"Holiday Ordering")+" · v12.19.3"),
+  ap(box,d("pg-level-kicker",(party?"Event Ordering":"Holiday Ordering")+" · v12.19.4"),
      d("pg-level-title",title),
      d("",details.join("  ·  ")));
   if(syncLabel)box.appendChild(d("pg-sync-label",syncLabel));
@@ -5653,6 +5653,8 @@ render();
 setTimeout(pgRecoverPendingOrdersLocally,0);
 
 window.addEventListener("online",pgProbeConnectivity);
+window.addEventListener("pourgrid:trusted-history-ready",function(){loadHist().then(function(rows){if(rows)ss({history:rows,sync:"ok"});});});
+window.addEventListener("pourgrid:trusted-history-cleared",function(){ss({history:pgLocalHistory()});});
 window.addEventListener("pourgrid:cloud-ready",function(){PG_CLOUD_READY=true;pgRetryAllPendingOrderSaves({silent:true});loadHist().then(function(rows){if(rows)ss({history:rows,sync:"ok"});});});
 window.addEventListener("offline",pgProbeConnectivity);
 window.addEventListener("pageshow",pgProbeConnectivity);
