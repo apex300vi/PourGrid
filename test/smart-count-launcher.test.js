@@ -392,7 +392,7 @@ test('manual additions with zero calculated demand reach vendor output and submi
   const generic=context.build({name:'Any Adjusted Product',dist:'CC1',cat:'Other',pack:1,unit:'Case',buildTo:0});
   assert.equal(generic.adjQty,3);assert.equal(context.visible(generic),true);
   const order=html.slice(html.indexOf('function rOrderTab'),html.indexOf('function calcSuggestedBuildTos'));
-  assert.match(order,/prods\.map\(pgOrderItem\)\.filter\(pgOrderItemVisible\)/);assert.match(order,/Add missing product/);assert.match(order,/pgOpenAdjustmentPicker/);
+  assert.match(order,/reviewed=prods\.map\(pgOrderItem\),items=reviewed\.filter\(pgOrderItemVisible\)/);assert.match(order,/Add missing product/);assert.match(order,/pgOpenAdjustmentPicker/);
   assert.match(order,/calculatedOrderQty:base===null\?0:base/);assert.match(order,/manualAdjustment:adj/);assert.match(order,/manualAdjustmentDetails:manual/);assert.match(order,/finalOrderQty:final/);
   assert.match(order,/items\.filter\(function\(p\)\{return p\.dist===dist&&p\.adjQty>0;/);
   assert.match(order,/Saved manual adjustments/);assert.match(order,/Assigned vendor:/);assert.match(order,/Use the vendor tabs above to review them/);
