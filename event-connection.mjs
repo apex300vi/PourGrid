@@ -12,7 +12,8 @@ export function installCalendar(config,adapter,preferred){
     const user=data.session.user.id;
     const result=verified||await loadAuthorization(adapter(client),user,preferred);
     const location=result.selected;
-    if(!location||location.locationName.trim().toLowerCase()!=='sapphire beach bar'||
+    if(!location||!(location.locationName.trim().toLowerCase()==='sapphire beach bar'||
+       (preferred===location.locationId&&location.organizationName?.trim().toLowerCase()==='sapphire beach bar'))||
        (preferred&&location.locationId!==preferred))return false;
     const org=location.organizationId,id=location.locationId;
     window.PG_EVENT_API=Object.freeze({org,id,canEdit:['administrator','manager'].includes(location.role),

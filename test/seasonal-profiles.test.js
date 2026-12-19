@@ -107,3 +107,25 @@ test('party dates select the prior order weekend, never stack and stay local',()
     assert.equal(profile('2027-01-16T04:00').percentageMultiplier,100);
   }finally{Date.now=original}
 });
+
+test('Sapphire home named Main replaces 80% with 180 Stoli, but a display name alone cannot activate it',()=>{
+  const h=localSeasonal(),w=h.window,now=Date.now;
+  const property=w.PG_PROPERTY={seedCatalog:'sapphire-v12',locationName:'Main',organizationName:'Sapphire Beach Bar',displayName:'Sapphire Beach Bar'};
+  h.values.set('pourgrid-seasonal-profiles-'+w.POURGRID_AUTH_CONTEXT.locationId,JSON.stringify([{profile_type:'Offseason',percentage_multiplier:80,status:'active'}]));
+  const products=JSON.parse(html.split('var PG_V12_PRODUCTS=')[1].split(';')[0]);
+  const ctx={PG_SEED_PRODUCTS:products,PG_PROPERTY:property,PourGridSeasonal:w.PourGridSeasonal,
+    PourGridVision:require('../pourgrid-vision.js'),pgVisionProducts:rows=>rows};
+  vm.runInNewContext(html.slice(html.indexOf('var PG_EVENT_STOCK='),html.indexOf('function pgSeasonalProfileForProduct'))+
+    html.slice(html.indexOf('function pgBeerComparison'),html.indexOf('function pgHolidayReview')),ctx);
+  try{
+    Date.now=()=>Date.parse('2026-12-19T20:10Z');
+    const profile=w.PourGridSeasonal.effective(),stoli=products.find(p=>p.name==='Stoli Vodka');
+    assert.equal(profile.holidayWeek,'2026-12-19');
+    assert.equal(ctx.pgEventTarget(stoli,profile),180);
+    property.seedCatalog='none';
+    assert.equal(w.PourGridSeasonal.effective().percentageMultiplier,80);
+    property.seedCatalog='sapphire-v12';property.organizationName='Different business';
+    assert.equal(w.PourGridSeasonal.effective().percentageMultiplier,80);
+    assert.equal(ctx.pgEventTarget(stoli,profile),null);
+  }finally{Date.now=now}
+});
