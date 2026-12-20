@@ -189,3 +189,29 @@ test('no surface writes a predicted quantity into the order',()=>{
   assert.match(panel,/These are suggestions only/,'the panel says it is advice');
   assert.match(panel,/Review on the Order Tab/,'the button only navigates');
 });
+
+test('event comparisons are read-only, respect counts and expire with the profile',()=>{
+  const history=weeklyHistory(Array.from({length:7},()=>({count:12,ordered:2})));
+  history[2].seasonalProfile={targetPlan:'party:sample'};
+  history[2].items[0].finalOrderQty=100;
+  const options={history,onHand:0,seasonalProfile:{name:'Christmas',targetPlan:'sbb-events-v1',itemTarget:96}};
+  const app=harness(options);
+  app.pgIsMerchantProduct=()=>false;
+  app.pgHasPhysicalCount=()=>options.onHand!=null;
+  app.cq=()=>8;
+  vm.runInNewContext(slice('function calcPredictiveOrder(history,products){','// ── VENUE CORRECTION FACTORS')+
+    slice('function rPredictiveBody(result,barOrdersCount,products){','function rBuildToBody(suggestions){'),app);
+  const before=JSON.stringify(app.S);
+  const report=()=>app.calcPredictiveOrder(history,[PRODUCT]);
+  const render=()=>textOf(app.rPredictiveBody(report(),7,[PRODUCT]));
+  assert.match(render(),/Normal forecast.*Christmas.*8 Cases/s);
+  assert.equal(app.pgPredictiveSuggestion(PRODUCT),null);
+  assert.equal(app.pgPredictiveSuggestion(PRODUCT,true).observations,5);
+  assert.equal(app.pgPredictiveSuggestion(PRODUCT,true).cadence.timesOrdered,6);
+  options.onHand=null;
+  assert.match(render(),/Typical order.*Count needed/s);
+  options.seasonalProfile=null;
+  assert.doesNotMatch(render(),/Christmas/);
+  assert.equal(app.pgPredictiveSuggestion(PRODUCT).basis,'history');
+  assert.equal(JSON.stringify(app.S),before);
+});

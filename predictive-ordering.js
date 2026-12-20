@@ -224,6 +224,8 @@
       // Bellows SKU and must not become a zero-usage week for it.
       if(!counted&&!item)return;
       rows.push({
+        // Keep event rows as boundaries so we never bridge across a holiday.
+        eventOrder:!!entry.seasonalProfile?.targetPlan,
         at:when,
         month:stThomasMonth(when),
         counted:counted?countFor(index,product,productKey):null,
@@ -249,6 +251,7 @@
     var observations=[],excluded=[];
     for(var i=1;i<log.length;i++){
       var previous=log[i-1],current=log[i],days=(current.at-previous.at)/DAY_MS;
+      if(previous.eventOrder){excluded.push("Event order excluded from routine demand.");continue;}
       if(previous.excludeDelivery){excluded.push("Delivery exception or separate receipt recorded.");continue;}
       if(!previous.hasCount||!current.hasCount){excluded.push("A count snapshot was not recorded for one end of the cycle.");continue;}
       if(!Number.isFinite(days)||days<MIN_CYCLE_DAYS||days>MAX_CYCLE_DAYS){excluded.push("The elapsed period is outside the comparable 1-21 day range.");continue;}
@@ -316,10 +319,11 @@
   function cadenceOf(log){
     var gaps=[],sizes=[];
     for(var i=1;i<log.length;i++){
+      if(log[i-1].eventOrder)continue;
       var days=(log[i].at-log[i-1].at)/DAY_MS;
       if(days>=MIN_CYCLE_DAYS&&days<=MAX_CYCLE_DAYS)gaps.push(days);
     }
-    log.forEach(function(row){if(!row.excludeDelivery&&row.orderedPurchaseUnits>0)sizes.push(row.orderedPurchaseUnits);});
+    log.forEach(function(row){if(!row.eventOrder&&!row.excludeDelivery&&row.orderedPurchaseUnits>0)sizes.push(row.orderedPurchaseUnits);});
     var gap=median(gaps);
     return {
       medianDays:gap===null?null:Math.round(gap),
