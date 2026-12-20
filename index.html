@@ -907,7 +907,7 @@ body.pg-keyboard-open{--pg-nav-height:8px}
 <script type="text/pourgrid-protected" data-pg-protected src="count-history-ui.js?v=2"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="history-analytics.js?v=3"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="seasonal-profiles.js?v=2.6"></script>
-<script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=2"></script>
+<script type="text/pourgrid-protected" data-pg-protected src="predictive-ordering.js?v=3"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-pipeline.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="order-save.js?v=1"></script>
 <script type="text/pourgrid-protected" data-pg-protected src="shared-drafts.js?v=8"></script>
@@ -1355,17 +1355,17 @@ function pgOrderItemVisible(p){return p.adjQty!==null&&Number(p.adjQty)>0;}
 // build-to and is never written into S.adjustments, a draft, an email, or a
 // saved order. Josh reads it, then types what he actually wants.
 var PG_PREDICTIVE_CACHE={history:null,entries:{}};
-function pgPredictiveSuggestion(product){
+function pgPredictiveSuggestion(product,normalForecast){
   if(!window.PourGridPredictiveOrdering||!product||!product.name)return null;
   var history=S.history||[];
   if(PG_PREDICTIVE_CACHE.history!==history)PG_PREDICTIVE_CACHE={history:history,entries:{}};
   var onHand=pgEffectiveCount(product),
-      profile=typeof pgSeasonalProfileForProduct==="function"?pgSeasonalProfileForProduct(product):null,
+      profile=!normalForecast&&typeof pgSeasonalProfileForProduct==="function"?pgSeasonalProfileForProduct(product):null,
       // The par fallback must land on the same number the order screen already
       // shows, so it uses the seasonally adjusted build-to. When a manager
       // profile is active the engine also stands its own month factor down.
       buildTo=profile&&window.PourGridHistory?profile.itemTarget??window.PourGridHistory.adjustedBuildTo(product.buildTo,profile.percentageMultiplier,{holidayWeek:profile.holidayWeek}):product.buildTo,
-      cacheKey=product.name+"|"+String(onHand)+"|"+String(buildTo);
+      cacheKey=(normalForecast?"normal":"live")+"|"+product.name+"|"+String(onHand)+"|"+String(buildTo);
   if(profile&&profile.targetPlan)return null; // Do not show competing routine suggestions during the event.
   if(Object.prototype.hasOwnProperty.call(PG_PREDICTIVE_CACHE.entries,cacheKey))return PG_PREDICTIVE_CACHE.entries[cacheKey];
   var suggestion=null;
@@ -3501,7 +3501,7 @@ function rHistory(){
     {
       id:"predicted",icon:"🔮",title:"Predicted Order",
       accent:"#A78BFA",bg:"rgba(139,92,246,0.14)",border:"rgba(139,92,246,0.35)",
-      meta:barOrdersCount>=4?(predResult.weeks+" wks of data"):"Needs "+(4-barOrdersCount)+" more orders",
+      meta:predResult.events?.length?"Event comparison":predResult.suggestions||barOrdersCount>=4?(predResult.weeks+" wks of data"):"Needs "+(4-barOrdersCount)+" more orders",
       render:function(){return rPredictiveBody(predResult,barOrdersCount,allProds);},
       available:true
     },
@@ -3572,7 +3572,14 @@ function rHistory(){
 // card chrome (now provided by the accordion wrapper).
 function rPredictiveBody(result,barOrdersCount,products){
   var wrap=mk("div","");
-  if(barOrdersCount<4){
+  if(result.events?.length){
+    var notice=mk("div","");
+    notice.style.cssText="padding:12px;border-left:3px solid #F6C45F;background:#F6C45F12;color:#F6D593;font-size:13px;line-height:1.5;margin-bottom:12px;white-space:pre-line";
+    notice.textContent=result.events.join("\n")+"\nEvent targets guide these orders. Quantities below exclude manual adjustments.";
+    wrap.appendChild(notice);
+  }
+  if(result.unavailable){wrap.textContent="Forecasts could not load. Reopen PourGrid to retry.";return wrap;}
+  if(!result.suggestions&&barOrdersCount<4&&!result.events?.length){
     var remaining=4-barOrdersCount;
     var sub=mk("div","");sub.style.cssText="font-size:12.5px;color:#C4B5FD;font-weight:700;margin-bottom:10px;";
     sub.textContent="Need "+remaining+" more saved order"+(remaining!==1?"s":"")+" to activate predictions. Currently "+barOrdersCount+"/4. Until then the order screen shows build-to suggestions instead.";
@@ -3583,12 +3590,12 @@ function rPredictiveBody(result,barOrdersCount,products){
   }
   if(!result.suggestions){
     var none=mk("div","");none.style.cssText="font-size:12.5px;color:var(--text-dim);font-weight:500;";
-    none.textContent="No SKU has enough counted cycles to project yet. The order screen falls back to build-to suggestions until they do.";
+    none.textContent="No forecasts available. Each item needs three comparable count intervals outside event orders.";
     wrap.appendChild(none);return wrap;
   }
   var suggestions=result.suggestions;
   var sub2=mk("div","");sub2.style.cssText="font-size:12.5px;color:#C4B5FD;margin-bottom:14px;font-weight:600;line-height:1.5;";
-  sub2.textContent="Based on "+result.weeks+" week"+(result.weeks===1?"":"s")+" of counted order history, adjusted for the USVI season and recent trend. Still count to confirm current stock — nothing here is applied to an order.";
+  sub2.textContent="Forecasts use counted usage, USVI season and recent trends. Without a count, typical order size is shown when available. This report never changes orders.";
   wrap.appendChild(sub2);
 
   var predShowAll=(S.insightsOpen||{}).predictedAll||false;
@@ -3607,7 +3614,23 @@ function rPredictiveBody(result,barOrdersCount,products){
       left.appendChild(nm);left.appendChild(meta);left.appendChild(why);
       var badge=mk("div","");badge.style.cssText="background:linear-gradient(155deg,#3D2478,#26154D);color:#DDD3FF;border-radius:6px;padding:5px 12px;font-size:13px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(91,33,182,0.3);border:1px solid rgba(167,139,250,0.35);font-family:var(--mono);";
       badge.textContent=s.quantityText;
-      row.appendChild(left);row.appendChild(badge);rowsList.appendChild(row);
+      row.appendChild(left);
+      if(s.eventName){
+        row.style.display="block";
+        var pair=mk("div","");
+        pair.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px";
+        [s.counted?"Normal forecast":"Typical order",s.eventName].forEach(function(label,j){
+          var cell=mk("div",""),title=mk("div","");
+          cell.style.cssText="padding:9px;border-radius:8px;overflow-wrap:anywhere;font-size:14px;font-weight:800;"+(j?"background:#F6C45F15;color:#F6D593":"background:#8B5CF625;color:#DDD3FF");
+          title.style.cssText="font-size:11px;margin-bottom:4px;font-weight:600";
+          title.textContent=label;
+          cell.appendChild(title);
+          cell.appendChild(document.createTextNode(j?s.eventText:s.quantityText));
+          pair.appendChild(cell);
+        });
+        row.appendChild(pair);
+      }else row.appendChild(badge);
+      rowsList.appendChild(row);
     });
   }
   renderPredRows();
@@ -3634,7 +3657,7 @@ function rPredictiveBody(result,barOrdersCount,products){
   // Deliberately navigation only. PourGrid never writes a predicted quantity
   // into an order: every line is typed or stepped by the person sending it.
   var note=mk("div","");note.style.cssText="margin-top:14px;padding:11px 12px;border-radius:12px;background:rgba(139,92,246,0.10);border:1px solid rgba(167,139,250,0.28);color:#B9A9E8;font-size:11px;font-weight:700;line-height:1.5;";
-  note.textContent="These are suggestions only. Each one also appears beside its count and build-to on the Order tab, where you set the quantity yourself.";
+  note.textContent="These are suggestions only. Review counts and adjustments on the Order tab before sending.";
   wrap.appendChild(note);
 
   var goBtn=mk("button","");
@@ -5147,16 +5170,25 @@ async function syncCounts(showToast2){
 // the build-to fallback is already shown in context on the order screen.
 function calcPredictiveOrder(history,products){
   var barOrders=(history||[]).filter(function(e){return e.items&&e.items.some(function(i){return !pgIsMerchantProduct(i);});});
-  if(!window.PourGridPredictiveOrdering||barOrders.length<4)return {suggestions:null,weeks:barOrders.length};
-  var suggestions=[];
+  if(!window.PourGridPredictiveOrdering)return {suggestions:null,weeks:0,unavailable:true};
+  var suggestions=[],weeks=0,events=new Set();
   (products||[]).forEach(function(p){
-    var suggestion=pgPredictiveSuggestion(p);
+    var profile=pgSeasonalProfileForProduct(p),event=profile&&profile.targetPlan;
+    if(event)events.add((pgIsMerchantProduct(p)?"Merchants":"Bar")+" · "+profile.name);
+    var suggestion=event?pgPredictiveSuggestion(p,true):pgPredictiveSuggestion(p);
     if(!suggestion||suggestion.basis!=="history")return;
-    if(!(Number(suggestion.suggestedPurchaseUnits)>0))return;
+    weeks=Math.max(weeks,suggestion.weeksOfHistory||0);
+    var counted=pgHasPhysicalCount(p),qty=suggestion.suggestedPurchaseUnits;
+    var eventQty=event&&counted?cq(p,pgEffectiveCount(p)):null;
+    function display(n){
+      return n==null?"—":pgFinalPurchaseText(p,n,pgFinalPurchaseBreakdown(p,n,null));
+    }
     suggestions.push({
       name:p.name,dist:p.dist,cat:p.cat,unit:p.unit,pack:p.pack,
       suggestedQty:suggestion.suggestedPurchaseUnits,
-      quantityText:pgFinalPurchaseText(p,suggestion.suggestedPurchaseUnits,pgFinalPurchaseBreakdown(p,suggestion.suggestedPurchaseUnits,null)),
+      quantityText:display(qty),counted:counted,
+      eventName:event?profile.name:null,
+      eventText:!counted?"Count needed":eventQty==null?"Check setup":display(eventQty),
       weeklyUnits:suggestion.projectedWeeklyUnits,
       unitLabel:suggestion.unitLabel,
       confidence:suggestion.confidence,
@@ -5166,9 +5198,7 @@ function calcPredictiveOrder(history,products){
   });
   var rank={high:0,medium:1,low:2};
   suggestions.sort(function(a,b){return (rank[a.confidence]-rank[b.confidence])||(b.suggestedQty-a.suggestedQty)||a.name.localeCompare(b.name);});
-  var weeks=0;
-  (products||[]).forEach(function(p){var s=pgPredictiveSuggestion(p);if(s&&s.weeksOfHistory>weeks)weeks=s.weeksOfHistory;});
-  return {suggestions:suggestions.length>0?suggestions:null,weeks:weeks||barOrders.length};
+  return {suggestions:suggestions.length?suggestions:null,weeks:weeks,events:Array.from(events)};
 }
 
 // ── VENUE CORRECTION FACTORS ────────────────────────────────────────────────
