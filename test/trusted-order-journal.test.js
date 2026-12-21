@@ -30,3 +30,26 @@ test('replayed update without fieldRevision drains once without treating a draft
  for(const value of [10,11])j.stageEdit({draft:'d',product:'Stoli',field:'count',expected:3,value});
  await j.flush();assert.equal(calls[1].expected,3);assert.equal(j.state().edits.length,1);assert.equal(j.state().edits[0].conflict.conflictId,'preserved');
 });
+
+test('existing blocked note keeps its conflict and only the final unsent note after restart',async()=>{
+ const {createTrustedOrderJournal}=await import('../trusted-order-journal.mjs');
+ const storage=store(),values=['Full moon,','Full moon, C','Full moon, Christmas week. Busy busy'];
+ const edits=values.map((value,i)=>({draft:'d',product:'$workflow',field:'note',expected:1,value,key:String(i)}));
+ edits[0].conflict={conflictId:'c'};
+ storage.setItem('j',JSON.stringify({edits,submission:null,review:null}));
+ const j=createTrustedOrderJournal({storage,key:'j',request:async()=>({status:'resolved'})});
+ await j.chooseConflict('c','server');
+ assert.deepEqual(j.state().edits,[edits[2]]);
+});
+test('rapid adjustments and ongoing typing follow own acknowledged field revision only',async()=>{
+ const {createTrustedOrderJournal}=await import('../trusted-order-journal.mjs');
+ for(const field of ['note','adjustment_meta']){
+  const seen=[];let n=0;
+  const j=createTrustedOrderJournal({storage:store(),key:'j',makeId:()=>String(++n),request:async(_,a)=>{
+   seen.push([a.value,a.expected]);return {status:'acknowledged',fieldRevision:10+seen.length};
+  }});
+  const add=value=>j.stageEdit({draft:'d',product:'p',field,value,expected:3});
+  add('a');add('ab');add('abc');await j.flush();add('abcd');await j.flush();
+  assert.deepEqual(seen,[['a',3],['abc',11],['abcd',12]]);
+ }
+});
