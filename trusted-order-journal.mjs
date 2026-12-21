@@ -4,13 +4,30 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto.randomUUID()}){
  const empty=()=>({edits:[],review:null,submission:null});
  function load(){const raw=storage.getItem(key);if(raw===null)return empty();const d=JSON.parse(raw);if(!d||!Array.isArray(d.edits))throw Error('Shared draft recovery journal is damaged; preserve it before proceeding');return d;}
- function write(d){storage.setItem(key,JSON.stringify(d));return d;}
+ // Only the FIFO head can have reached the server. Preserve its exact retry
+ // identity, and fold consecutive unsent replacements into their last value.
+ const replaceable=e=>e.field==='note'||e.field==='adjustment_meta';
+ const same=(a,b)=>a.draft===b.draft&&a.product===b.product&&a.field===b.field;
+ function compact(d){
+  const out=[];
+  for(const e of d.edits){
+   const last=out.at(-1);
+   if(out.length>1&&replaceable(e)&&!last.conflict&&!e.conflict&&same(last,e)&&last.expected===e.expected)out.pop();
+   out.push(e);
+  }
+  d.edits=out;
+ }
+ // A focused editor may defer rendering the new snapshot after our own write.
+ const acknowledged=new Map(),fieldKey=e=>JSON.stringify([e.draft,e.product,e.field]);
+ function write(d){compact(d);storage.setItem(key,JSON.stringify(d));return d;}
  let flushing=null,submitting=null;
  function stageEdit({draft,product,field,value,expected}){
   if(!draft||!product||!field||expected===undefined||value===undefined)throw Error('Exact draft, field revision and value are required');
   const j=load();if(j.submission)throw Error('Order finalization pending; do not change counts yet');
   if(j.edits.some(x=>x.draft!==draft))throw Error('Previous draft edits must be reconciled first');
-  const item=clone({draft,product,field,value,expected,key:makeId()});j.edits.push(item);j.review=null;write(j);return item.key;
+  const item=clone({draft,product,field,value,expected,key:makeId()});const own=acknowledged.get(fieldKey(item));
+  if(own&&own.base===expected)item.expected=own.revision;
+  j.edits.push(item);j.review=null;write(j);return item.key;
  }
  function flush(){
   if(flushing)return flushing;
@@ -26,6 +43,11 @@ export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto
     }
     const replay=result?.idempotent===true&&Number.isSafeInteger(result.revision);
     if(result?.status!=='acknowledged'||(!Number.isSafeInteger(result.fieldRevision)&&!replay))throw Error('Unconfirmed edit; preserve journal');
+    const k=fieldKey(edit),prior=acknowledged.get(k);
+    if(replaceable(edit)&&!replay&&!result.noChange&&Number.isSafeInteger(result.fieldRevision)){
+     acknowledged.set(k,{base:prior?.revision===edit.expected?prior.base:edit.expected,revision:result.fieldRevision});
+    }else acknowledged.delete(k);
+    compact(j);
     j.edits.shift();
     const next=j.edits.find(x=>x.draft===edit.draft&&x.product===edit.product&&x.field===edit.field);
     if(next&&Number.isSafeInteger(result.fieldRevision)&&!replay)next.expected=result.fieldRevision; // only advance on our own confirmed write, never a remote read
@@ -49,6 +71,8 @@ export function createTrustedOrderJournal({storage,key,request,makeId=()=>crypto
   // Do not infer the next queued edit's revision from a stale conflict choice.
   // It must still be checked by the server against its original expected revision.
   j=load();if(j.edits[0]?.key!==edit.key)throw Error('Journal changed during resolution');
+  acknowledged.delete(fieldKey(edit));
+  compact(j);
   j.edits.shift();j.review=null;write(j);return clone(j);
  }
  async function review({draft,revision,order}){
