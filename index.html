@@ -1444,7 +1444,7 @@ function pgCaseQuantity(raw,allowHalf){
 // the water pallet was drawn down. Last year's list is a planning anchor only.
 var PG_EVENT_STOCK={
   cases:{
-    "Aquafina 16.9oz":[75,114],"Red Bull":[18,25],"Ginger Beer 12oz can":[9,13],
+    "Aquafina 16.9oz":[75,75],"Red Bull":[18,15],"Ginger Beer 12oz can":[9,13],
     "Canada Dry Club Soda":[9,20],"Canada Dry Ginger Ale":[9,15],"Canada Dry Tonic Water":[6,10],
     "Coke can":[15,20],"Diet Coke can":[9,10],"Coke Zero can":[6,5],"Sprite can":[9,10],
     "Coke 20oz Btl":[5,5],"Diet Coke 20oz Btl":[3,5],"Sprite 20oz Btl":[3,3],
@@ -1573,6 +1573,10 @@ function pgEventTarget(product,profile){
   }else if((beer||Array.isArray(pair))&&info.buildToBasis!==(beer||PG_EVENT_STOCK.cases[name]?"cases":"units"))return null;
   if(beer&&(info.unitsPerCase!==24||info.countBasis!=="units"||info.mode!=="caseLoose"))return null;
   if(slot===2)return pgTeaShotTarget(product,pgJanuaryTarget(product,name,beer),info);
+  // The manager chose normal stock for these two beers during NYE.
+  // Preserve higher local floors without applying the automatic uplift.
+  if(slot===1&&beer&&(name==="Miller Lite cans"||name==="Coors Light cans"))
+    return Math.max(Number(product.buildTo),beer[1]);
   if(slot===1&&(!Array.isArray(pair)||!(pair[1]>Number(product.buildTo))))
     return pgTeaShotTarget(product,pgNyeReserve(product,name),info);
   return pgTeaShotTarget(product,Math.max(Number(product.buildTo),pair[slot]),info);
@@ -4113,8 +4117,8 @@ function pgHolidayBenchmark(p,week,cfg){
 function pgBeerComparison(name){
   // January: max(Jan 5–11, recent peak week) + peak day, rounded up to 24s.
   return {
-    "Mich Ultra cans":[21,40,21],"Corona cans":[21,48,19],"Carib cans":[11,14,12],
-    "Heineken cans":[9,11,7],"Miller Lite cans":[11,15,15],"Coors Light cans":[12,26,13],
+    "Mich Ultra cans":[21,40,21],"Corona cans":[21,40,19],"Carib cans":[11,14,12],
+    "Heineken cans":[9,11,7],"Miller Lite cans":[11,20,15],"Coors Light cans":[12,20,13],
     "Heineken 0.0 cans":[2,2,2],"White Claw - Black Cherry":[6,14,7]
   }[name];
 }
