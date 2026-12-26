@@ -1518,6 +1518,35 @@ function pgJanuaryTarget(product,name,beer){
   if(Array.isArray(signal))rate=Math.min(160,Math.max(100,Math.round((rate+400*signal[0]/signal[1])/2)));
   return Math.ceil(base*rate/100);
 }
+// Aloha Sales Categories, week ending Jan 4 2026 vs four weeks ending
+// Nov 22 through Dec 13 2026. Activity ratios, not bottles sold.
+// Use these only for gaps in the individual stock plan.
+function pgNyeReserve(product,name){
+  var base=Number(product.buildTo);
+  var category=product.cat==="Beer"?3976*4/7159:product.cat==="Wine"?660*4/1243:
+    ["Water","Non-Alc","Mixer","BIB","Fruit"].includes(product.cat)||product.dist==="Merchants"?12983*4/18198:12919*4/17616;
+  // [NYE activity, four-week total]. Pool regular and shot rows once.
+  var activity={
+    "Ketel One":[35,190],"Deep Eddy Lemon":[55,83],"Deep Eddy Grapefruit":[9,3],
+    "Cruzan Light":[136,163],"Captain Morgan Spiced Rum":[123,161],
+    "Lunazul Reposado":[84,106],"Ghost Tequila":[8,20],"Clase Azul Reposado":[13,16],
+    "Don Julio Anejo":[17,7],"Tanqueray Gin":[104,5],"Hendrick's Gin":[14,37],
+    "Jack Daniel's Old No. 7":[119,180],"Crown Royal":[120,50],"Fireball Cinnamon Whisky":[131,173],
+    "Skrewball":[13,11],"Bulleit Bourbon":[43,70],"Maker's Mark Bourbon":[18,35],
+    "Dewars White Label":[14,29],"Johnnie Walker Black Label":[55,28],
+    "Jagermeister":[46,71],"Aperol":[45,117],"Manon Rose":[26,15],
+    "Carib cans":[270,707],"Heineken cans":[217,279],"Heineken 0.0 cans":[29,67],
+    "Miller Lite cans":[299,571],"Bud Light Cans":[16,32]
+  }[name];
+  // Shrink small samples toward their category. Apply half the excess
+  // activity to normal stock, with a 35–100% buffer for matches and
+  // a 75% cap for category estimates. Round up in native build-to units.
+  var matched=Array.isArray(activity)&&activity[1]>=20;
+  var ratio=matched?(category+Math.min(4,4*activity[0]/activity[1]))/2:category;
+  var uplift=Math.max(.35,Math.min(matched?1:.75,(ratio-1)/2));
+  // Manager expects heavier Ketel demand than the named POS rows imply.
+  return Math.ceil(base*(name==="Ketel One"?2:1+uplift));
+}
 function pgEventTarget(product,profile){
   if(profile.targetPlan!=="sbb-events-v1"||!product||!(product.buildTo>0)||
      PG_PROPERTY.seedCatalog!=="sapphire-v12"||(String(PG_PROPERTY.locationName||"").trim().toLowerCase()!=="sapphire beach bar"&&!globalThis.PourGridSeasonal?.isSapphire?.()))return null;
@@ -1526,7 +1555,7 @@ function pgEventTarget(product,profile){
   var name=product._catalogName||product.name,beer=pgBeerComparison(name);
   var pair=beer||PG_EVENT_STOCK.cases[name]||PG_EVENT_STOCK.units[name];
   if(slot===1&&name==="Suncruiser Half & Half")pair=[null,15];
-  if(slot!==2&&!Array.isArray(pair))return null;
+  if(slot===0&&!Array.isArray(pair))return null;
   var seed=PG_SEED_PRODUCTS.find(function(p){return p.name===name;});
   if(!seed||seed.unit!==product.unit||Number(seed.pack)!==Number(product.pack)||
      Number(seed.bottleMl||0)!==Number(product.bottleMl||0))return null;
@@ -1537,12 +1566,20 @@ function pgEventTarget(product,profile){
   }else if((beer||Array.isArray(pair))&&info.buildToBasis!==(beer||PG_EVENT_STOCK.cases[name]?"cases":"units"))return null;
   if(beer&&(info.unitsPerCase!==24||info.countBasis!=="units"||info.mode!=="caseLoose"))return null;
   if(slot===2)return pgTeaShotTarget(product,pgJanuaryTarget(product,name,beer),info);
+  if(slot===1&&(!Array.isArray(pair)||!(pair[1]>Number(product.buildTo))))
+    return pgTeaShotTarget(product,pgNyeReserve(product,name),info);
   return pgTeaShotTarget(product,Math.max(Number(product.buildTo),pair[slot]),info);
 }
 function pgSeasonalProfileForProduct(product){
   var record=pgDraftRecord(pgDraftTypeForProduct(product),false);
   var profile=record&&record.seasonalProfile||pgCurrentSeasonalSnapshot();
   var target=pgEventTarget(product,profile);
+  // Custom products and edited package sizes use their own units only.
+  if(target===null&&profile?.targetPlan==="sbb-events-v1"&&profile.holidayWeek==="2026-12-26"&&
+     PG_PROPERTY.seedCatalog==="sapphire-v12"&&globalThis.PourGridSeasonal?.isSapphire?.()&&
+     product.buildTo>0&&pgPack(product)?.mode!=="invalid"){
+    target=pgNyeReserve(product,product._catalogName||product.name);
+  }
   return target===null?profile:Object.assign({},profile,{itemTarget:target});
 }
 function pgPersistDraft(type,clearedNames){
