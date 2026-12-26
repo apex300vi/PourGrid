@@ -15,3 +15,13 @@ test('remote conflict resolution reuses original key to check outcome',async()=>
  await journal.flush();await journal.recheckConflict('c');
  assert.deepEqual(seen,['one','one']);assert.equal(journal.state().edits.length,0);
 });
+test('explicit reset covers only the archived workspace and never a pending submission',async()=>{
+ const {replacesDraft}=await import('../trusted-order-client.mjs');
+ const snap={id:'new',state:'active',workspace:'bar',workflowState:{replacedDraft:'old'}};
+ const j={edits:[{draft:'old',conflict:{conflictId:'c'}}]};
+ assert.equal(replacesDraft(snap,'old','bar',j),true);
+ assert.equal(replacesDraft(snap,'old','merchants',j),false);
+ assert.equal(replacesDraft({...snap,workflowState:{}},'old','bar',j),false);
+ assert.equal(replacesDraft(snap,'old','bar',{...j,submission:{}}),false);
+ assert.equal(replacesDraft(snap,'old','bar',{edits:[{draft:'new'}]}),false);
+});
