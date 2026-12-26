@@ -153,7 +153,7 @@ test('verified Green and White Tea volumes share one recipe and never stack on h
   assert.match(html,/Covered within target, not added again/);
 });
 
-test('NYE raises available Sapphire targets and transfers unavailable gin once',()=>{
+test('NYE raises available Sapphire targets and uses only Bombay for gin',()=>{
  const products=JSON.parse(html.split('var PG_V12_PRODUCTS=')[1].split(';')[0]).filter(p=>p.name!=='Soca cans');
  const profile={targetPlan:'sbb-events-v1',holidayWeek:'2026-12-26'};
  const ctx={PRODUCTS:products,PG_SEED_PRODUCTS:products,PG_PROPERTY:{seedCatalog:'sapphire-v12',locationName:'Sapphire Beach Bar'},
@@ -167,18 +167,18 @@ test('NYE raises available Sapphire targets and transfers unavailable gin once',
   section('var PG_BULK_FRUIT=','function pgCountKey')+section('function pgVisionProducts(products)','\n')+
   section('var PG_EVENT_STOCK=','function pgPersistDraft')+section('function pgBeerComparison','function pgHolidayReview'),ctx);
  const raised=p=>ctx.pgSeasonalProfileForProduct(p).itemTarget;
- for(const p of products)if(p.name!=='Tanqueray Gin')assert.ok(raised(p)>p.buildTo,p.name);
+ for(const p of products)if(!['Tanqueray Gin',"Hendrick's Gin"].includes(p.name))assert.ok(raised(p)>p.buildTo,p.name);
  const target=name=>raised(products.find(p=>p.name===name));
  assert.equal(target('Ketel One'),18);
- assert.equal(target('Bombay Sapphire Gin'),30);
+ assert.equal(target('Bombay Sapphire Gin'),15);
  assert.equal(target('Tanqueray Gin'),0);
- for(const [name,onHand,expected] of [['Bombay Sapphire Gin',5,25],['Tanqueray Gin',0,0]]){
+ for(const [name,onHand,expected] of [['Bombay Sapphire Gin',5,10],["Hendrick's Gin",0,0],['Tanqueray Gin',0,0]]){
   const p=products.find(row=>row.name===name);
-  assert.equal(p.bottleMl,1000);
+  if(name==="Bombay Sapphire Gin")assert.equal(p.bottleMl,1000);
   const vp=ctx.pgVisionProducts([p])[0];
   assert.equal(ctx.PourGridVision.orderQuantity({...vp,buildTo:raised(p)},onHand,vp.visionPackaging),expected);
  }
- assert.equal(target("Hendrick's Gin"),4);
+ assert.equal(target("Hendrick's Gin"),0);
  assert.equal(target('Casamigos Blanco'),14);
  const ketel=products.find(p=>p.name==='Ketel One');
  assert.equal(ctx.pgEventTarget({...ketel,bottleMl:750},profile),null);
