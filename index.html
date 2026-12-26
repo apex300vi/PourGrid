@@ -1460,6 +1460,7 @@ var PG_EVENT_STOCK={
     "Don Julio Blanco":[24,30],"Hennessy VS":[24,36],"Irish Cream":[27,30],
     "Lunetta Prosecco":[54,60],"Kim Crawford Sauv Blanc":[36,36],"Joel Gott Chardonnay":[18,24],
     "Peach Schnapps":[33,36],"Triple Sec":[27,30],"Finest Call Margarita Mix":[38,42],
+    // Bombay includes three extra NYE bottles for Tanqueray supply risk. All gins remain orderable.
     "Finest Call Sweet & Sour":[27,36],"Crown Apple":[12,12],"Bombay Sapphire Gin":[6,15],
     "Pina Colada Island Oasis":[108,108],"Strawberry Island Oasis":[108,108],
     "Banana Island Oasis":[36,36],"Ice Cream Island Oasis":[18,18],
@@ -1556,9 +1557,6 @@ function pgEventTarget(product,profile){
   // NYE, 1 L bottles only. Grey Goose moved to Ketel: 159 + 35 named
   // sales vs (45 + 190)/4 recent. Four bottles/week x 3.30, plus
   // three bottle sales and a reserve, rounded to 18. No second uplift.
-  // Bombay has covered all gin for six months. Its 12-bottle estimate
-  // already reflects that role. Add three spare bottles for NYE only.
-  if(slot===1&&(name==="Tanqueray Gin"||name==="Hendrick's Gin"))return 0;
   if(slot===1&&name==="Ketel One"&&Number(product.bottleMl)===1000)pair=[null,18];
   if(slot===1&&name==="Suncruiser Half & Half")pair=[null,15];
   if(slot===0&&!Array.isArray(pair))return null;
