@@ -1444,7 +1444,7 @@ function pgCaseQuantity(raw,allowHalf){
 // the water pallet was drawn down. Last year's list is a planning anchor only.
 var PG_EVENT_STOCK={
   cases:{
-    "Aquafina 16.9oz":[75,100],"Red Bull":[18,18],"Ginger Beer 12oz can":[9,10],
+    "Aquafina 16.9oz":[75,114],"Red Bull":[18,25],"Ginger Beer 12oz can":[9,13],
     "Canada Dry Club Soda":[9,20],"Canada Dry Ginger Ale":[9,15],"Canada Dry Tonic Water":[6,10],
     "Coke can":[15,20],"Diet Coke can":[9,10],"Coke Zero can":[6,5],"Sprite can":[9,10],
     "Coke 20oz Btl":[5,5],"Diet Coke 20oz Btl":[3,5],"Sprite 20oz Btl":[3,3],
@@ -1459,7 +1459,7 @@ var PG_EVENT_STOCK={
     "Milagro Silver":[48,60],"Lunazul Blanco":[60,72],"Don Julio Reposado":[18,30],
     "Don Julio Blanco":[24,30],"Hennessy VS":[24,36],"Irish Cream":[27,30],
     "Lunetta Prosecco":[54,60],"Kim Crawford Sauv Blanc":[36,36],"Joel Gott Chardonnay":[18,24],
-    "Peach Schnapps":[33,36],"Triple Sec":[27,30],"Finest Call Margarita Mix":[38,42],
+    "Peach Schnapps":[33,51],"Triple Sec":[27,30],"Finest Call Margarita Mix":[38,42],
     // Bombay includes three extra NYE bottles for Tanqueray supply risk. All gins remain orderable.
     "Finest Call Sweet & Sour":[27,36],"Crown Apple":[12,12],"Bombay Sapphire Gin":[6,15],
     "Pina Colada Island Oasis":[108,108],"Strawberry Island Oasis":[108,108],
@@ -1558,7 +1558,10 @@ function pgEventTarget(product,profile){
   // sales vs (45 + 190)/4 recent. Four bottles/week x 3.30, plus
   // three bottle sales and a reserve, rounded to 18. No second uplift.
   if(slot===1&&name==="Ketel One"&&Number(product.bottleMl)===1000)pair=[null,18];
-  if(slot===1&&name==="Suncruiser Half & Half")pair=[null,15];
+  if(slot===1&&name==="Suncruiser Half & Half")pair=[null,16];
+  // NYE reserve in bottles. Keep existing draft adjustments separate.
+  if(slot===1&&name==="Stoli Blu")pair=[null,49];
+  if(slot===1&&name==="Blue Curacao")pair=[null,24];
   if(slot===0&&!Array.isArray(pair))return null;
   var seed=PG_SEED_PRODUCTS.find(function(p){return p.name===name;});
   if(!seed||seed.unit!==product.unit||Number(seed.pack)!==Number(product.pack)||
@@ -4110,9 +4113,9 @@ function pgHolidayBenchmark(p,week,cfg){
 function pgBeerComparison(name){
   // January: max(Jan 5–11, recent peak week) + peak day, rounded up to 24s.
   return {
-    "Mich Ultra cans":[21,31,21],"Corona cans":[21,36,19],"Carib cans":[11,14,12],
-    "Heineken cans":[9,11,7],"Miller Lite cans":[11,15,15],"Coors Light cans":[12,21,13],
-    "Heineken 0.0 cans":[2,2,2],"White Claw - Black Cherry":[6,12,7]
+    "Mich Ultra cans":[21,40,21],"Corona cans":[21,48,19],"Carib cans":[11,14,12],
+    "Heineken cans":[9,11,7],"Miller Lite cans":[11,15,15],"Coors Light cans":[12,26,13],
+    "Heineken 0.0 cans":[2,2,2],"White Claw - Black Cherry":[6,14,7]
   }[name];
 }
 function pgHolidayReview(rows){
