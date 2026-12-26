@@ -169,7 +169,13 @@ test('NYE raises every active Sapphire target in its own stock units',()=>{
  const raised=p=>ctx.pgSeasonalProfileForProduct(p).itemTarget;
  for(const p of products)assert.ok(raised(p)>p.buildTo,p.name);
  const target=name=>raised(products.find(p=>p.name===name));
- assert.equal(target('Ketel One'),12);
+ assert.equal(target('Ketel One'),18);
+ assert.equal(target('Bombay Sapphire Gin'),12);
+ assert.equal(target('Tanqueray Gin'),18);
+ assert.equal(target('Casamigos Blanco'),14);
+ const ketel=products.find(p=>p.name==='Ketel One');
+ assert.equal(ctx.pgEventTarget({...ketel,bottleMl:750},profile),null);
+ assert.equal(ctx.pgEventTarget(ketel,{...profile,holidayWeek:'2027-01-02'}),9);
  assert.equal(target('Suncruiser Half & Half'),15);
  assert.equal(target("Tito's Handmade Vodka"),144);
  assert.equal(raised({name:'Custom',cat:'Vodka',buildTo:4,unit:'Bottle'}),7);

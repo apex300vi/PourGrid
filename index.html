@@ -1460,7 +1460,7 @@ var PG_EVENT_STOCK={
     "Don Julio Blanco":[24,30],"Hennessy VS":[24,36],"Irish Cream":[27,30],
     "Lunetta Prosecco":[54,60],"Kim Crawford Sauv Blanc":[36,36],"Joel Gott Chardonnay":[18,24],
     "Peach Schnapps":[33,36],"Triple Sec":[27,30],"Finest Call Margarita Mix":[38,42],
-    "Finest Call Sweet & Sour":[27,36],"Crown Apple":[12,12],"Bombay Sapphire Gin":[6,6],
+    "Finest Call Sweet & Sour":[27,36],"Crown Apple":[12,12],"Bombay Sapphire Gin":[6,12],
     "Pina Colada Island Oasis":[108,108],"Strawberry Island Oasis":[108,108],
     "Banana Island Oasis":[36,36],"Ice Cream Island Oasis":[18,18],
     "Passionfruit Island Oasis":[36,36],"Lime Juice":[12,12]
@@ -1527,7 +1527,7 @@ function pgNyeReserve(product,name){
     ["Water","Non-Alc","Mixer","BIB","Fruit"].includes(product.cat)||product.dist==="Merchants"?12983*4/18198:12919*4/17616;
   // [NYE activity, four-week total]. Pool regular and shot rows once.
   var activity={
-    "Ketel One":[35,190],"Deep Eddy Lemon":[55,83],"Deep Eddy Grapefruit":[9,3],
+    "Deep Eddy Lemon":[55,83],"Deep Eddy Grapefruit":[9,3],
     "Cruzan Light":[136,163],"Captain Morgan Spiced Rum":[123,161],
     "Lunazul Reposado":[84,106],"Ghost Tequila":[8,20],"Clase Azul Reposado":[13,16],
     "Don Julio Anejo":[17,7],"Tanqueray Gin":[104,5],"Hendrick's Gin":[14,37],
@@ -1544,8 +1544,7 @@ function pgNyeReserve(product,name){
   var matched=Array.isArray(activity)&&activity[1]>=20;
   var ratio=matched?(category+Math.min(4,4*activity[0]/activity[1]))/2:category;
   var uplift=Math.max(.35,Math.min(matched?1:.75,(ratio-1)/2));
-  // Manager expects heavier Ketel demand than the named POS rows imply.
-  return Math.ceil(base*(name==="Ketel One"?2:1+uplift));
+  return Math.ceil(base*(1+uplift));
 }
 function pgEventTarget(product,profile){
   if(profile.targetPlan!=="sbb-events-v1"||!product||!(product.buildTo>0)||
@@ -1554,6 +1553,11 @@ function pgEventTarget(product,profile){
   if(slot<0)return null;
   var name=product._catalogName||product.name,beer=pgBeerComparison(name);
   var pair=beer||PG_EVENT_STOCK.cases[name]||PG_EVENT_STOCK.units[name];
+  // NYE, 1 L bottles only. Grey Goose moved to Ketel: 159 + 35 named
+  // sales vs (45 + 190)/4 recent. Four bottles/week x 3.30, plus
+  // three bottle sales and a reserve, rounded to 18. No second uplift.
+  // Bombay: 6 estimated weekly bottles x 63/(129/4), rounded to 12.
+  if(slot===1&&name==="Ketel One"&&Number(product.bottleMl)===1000)pair=[null,18];
   if(slot===1&&name==="Suncruiser Half & Half")pair=[null,15];
   if(slot===0&&!Array.isArray(pair))return null;
   var seed=PG_SEED_PRODUCTS.find(function(p){return p.name===name;});
