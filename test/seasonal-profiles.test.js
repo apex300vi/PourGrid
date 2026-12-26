@@ -80,10 +80,10 @@ test('Sapphire event goals respect unit basis, edited floors, zero, dates and ve
   assert.equal(target('Stoli Vodka',{buildTo:0}),null);
   assert.equal(target('Stoli Vodka',{bottleMl:750}),null);
   assert.equal(target('Bacardi Gold',{},'2026-12-19'),84);
-  assert.equal(target('Aquafina 16.9oz'),100);
+  assert.equal(target('Aquafina 16.9oz'),114);
   assert.equal(target('Aquafina 16.9oz',{},'2027-01-02'),73);
   assert.equal(target('Stoli Vodka',{},'2027-01-02'),189);
-  assert.equal(target('Suncruiser Half & Half',{visionPackaging:{mode:'nestedCase',unitsPerCase:24}}),15);
+  assert.equal(target('Suncruiser Half & Half',{visionPackaging:{mode:'nestedCase',unitsPerCase:24}}),16);
   assert.equal(target('Suncruiser Half & Half',{},'2026-12-19'),null);
   assert.equal(target('Corona cans',{visionPackaging:{mode:'caseLoose',countBasis:'units',unitsPerCase:12}}),null);
   ctx.PG_PROPERTY.locationName='Other venue';
@@ -136,7 +136,7 @@ test('verified Green and White Tea volumes share one recipe and never stack on h
     PourGridVision:require('../pourgrid-vision.js'),pgVisionProducts:rows=>rows};
   vm.runInNewContext(html.slice(html.indexOf('var PG_EVENT_STOCK='),html.indexOf('function pgSeasonalProfileForProduct'))+
     html.slice(html.indexOf('function pgBeerComparison'),html.indexOf('function pgHolidayReview')),ctx);
-  for(const [name,oz,expected,jan] of [['Stoli Vodka',1,[180,180],189],['Peach Schnapps',1.5,[33,36],31],['Finest Call Sweet & Sour',1,[27,36],27]]){
+  for(const [name,oz,expected,jan] of [['Stoli Vodka',1,[180,180],189],['Peach Schnapps',1.5,[33,51],31],['Finest Call Sweet & Sour',1,[27,36],27]]){
     const demand=ctx.pgTeaShotDemand(name),p=products.find(p=>p.name===name);
     assert.equal(demand.fullMoonShots,39);
     assert.equal(demand.weeklyShots,251);
@@ -183,7 +183,19 @@ test('NYE raises all Sapphire targets and keeps all three gins orderable',()=>{
  const ketel=products.find(p=>p.name==='Ketel One');
  assert.equal(ctx.pgEventTarget({...ketel,bottleMl:750},profile),null);
  assert.equal(ctx.pgEventTarget(ketel,{...profile,holidayWeek:'2027-01-02'}),9);
- assert.equal(target('Suncruiser Half & Half'),15);
+ // NYE stock targets with December 26 counts and existing manual adjustments.
+ for(const [name,stock,onHand,adjustment,cases] of [
+  ['Corona cans',48,264,0,37],['Mich Ultra cans',40,152,0,34],
+  ['Coors Light cans',26,384,5,15],['White Claw - Black Cherry',14,156,0,8],
+  ['Red Bull',25,5+8/24,0,20],['Aquafina 16.9oz',114,31,2,85],
+  ['Ginger Beer 12oz can',13,1,0,12],['Stoli Blu',49,13,0,3],
+  ['Peach Schnapps',51,27,0,2],['Blue Curacao',24,11,-1,1],
+  ['Suncruiser Half & Half',16,9,-1,6]
+ ]){
+  assert.equal(target(name),stock,name);
+  const vp=ctx.pgVisionProducts([products.find(row=>row.name===name)])[0];
+  assert.equal(ctx.PourGridVision.orderQuantity({...vp,buildTo:stock},onHand,vp.visionPackaging)+adjustment,cases,name);
+ }
  assert.equal(target("Tito's Handmade Vodka"),144);
  assert.equal(raised({name:'Custom',cat:'Vodka',buildTo:4,unit:'Bottle'}),7);
  profile.holidayWeek='2026-12-19';
