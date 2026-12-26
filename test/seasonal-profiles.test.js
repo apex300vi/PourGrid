@@ -80,7 +80,7 @@ test('Sapphire event goals respect unit basis, edited floors, zero, dates and ve
   assert.equal(target('Stoli Vodka',{buildTo:0}),null);
   assert.equal(target('Stoli Vodka',{bottleMl:750}),null);
   assert.equal(target('Bacardi Gold',{},'2026-12-19'),84);
-  assert.equal(target('Aquafina 16.9oz'),114);
+  assert.equal(target('Aquafina 16.9oz'),75);
   assert.equal(target('Aquafina 16.9oz',{},'2027-01-02'),73);
   assert.equal(target('Stoli Vodka',{},'2027-01-02'),189);
   assert.equal(target('Suncruiser Half & Half',{visionPackaging:{mode:'nestedCase',unitsPerCase:24}}),16);
@@ -153,7 +153,7 @@ test('verified Green and White Tea volumes share one recipe and never stack on h
   assert.match(html,/Covered within target, not added again/);
 });
 
-test('NYE raises all Sapphire targets and keeps all three gins orderable',()=>{
+test('NYE respects Sapphire stock overrides and keeps all three gins orderable',()=>{
  const products=JSON.parse(html.split('var PG_V12_PRODUCTS=')[1].split(';')[0]).filter(p=>p.name!=='Soca cans');
  const profile={targetPlan:'sbb-events-v1',holidayWeek:'2026-12-26'};
  const ctx={PRODUCTS:products,PG_SEED_PRODUCTS:products,PG_PROPERTY:{seedCatalog:'sapphire-v12',locationName:'Sapphire Beach Bar'},
@@ -167,7 +167,12 @@ test('NYE raises all Sapphire targets and keeps all three gins orderable',()=>{
   section('var PG_BULK_FRUIT=','function pgCountKey')+section('function pgVisionProducts(products)','\n')+
   section('var PG_EVENT_STOCK=','function pgPersistDraft')+section('function pgBeerComparison','function pgHolidayReview'),ctx);
  const raised=p=>ctx.pgSeasonalProfileForProduct(p).itemTarget;
- for(const p of products)assert.ok(raised(p)>p.buildTo,p.name);
+ for(const p of products){
+  if(['Miller Lite cans','Coors Light cans'].includes(p.name)){
+   assert.equal(raised(p),20);
+   assert.equal(raised({...p,buildTo:23}),23);
+  }else assert.ok(raised(p)>p.buildTo,p.name);
+ }
  const target=name=>raised(products.find(p=>p.name===name));
  assert.equal(target('Ketel One'),18);
  assert.equal(target('Bombay Sapphire Gin'),15);
@@ -185,9 +190,9 @@ test('NYE raises all Sapphire targets and keeps all three gins orderable',()=>{
  assert.equal(ctx.pgEventTarget(ketel,{...profile,holidayWeek:'2027-01-02'}),9);
  // NYE stock targets with December 26 counts and existing manual adjustments.
  for(const [name,stock,onHand,adjustment,cases] of [
-  ['Corona cans',48,264,0,37],['Mich Ultra cans',40,152,0,34],
-  ['Coors Light cans',26,384,5,15],['White Claw - Black Cherry',14,156,0,8],
-  ['Red Bull',25,5+8/24,0,20],['Aquafina 16.9oz',114,31,2,85],
+  ['Corona cans',40,264,0,29],['Mich Ultra cans',40,152,0,34],
+  ['Miller Lite cans',20,312,1,8],['Coors Light cans',20,384,5,9],['White Claw - Black Cherry',14,156,0,8],
+  ['Red Bull',15,5+8/24,0,10],['Aquafina 16.9oz',75,31,2,46],
   ['Ginger Beer 12oz can',13,1,0,12],['Stoli Blu',49,13,0,3],
   ['Peach Schnapps',51,27,0,2],['Blue Curacao',24,11,-1,1],
   ['Suncruiser Half & Half',16,9,-1,6]
