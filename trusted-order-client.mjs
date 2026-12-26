@@ -14,6 +14,13 @@ export function countFields(counts,products){
  }
  return fields;
 }
+// A server-authorized reset can replace a blocked draft. Never infer a
+// reset from a changed draft ID alone, or discard a pending submission.
+export function replacesDraft(snap,prior,workspace,journal){
+ return !!prior&&snap?.state==='active'&&snap.workspace===workspace&&
+  !!snap.id&&snap.id!==prior&&snap.workflowState?.replacedDraft===prior&&
+  !journal.submission&&journal.edits.every(edit=>edit.draft===prior);
+}
 export function installOrdering(w=window){
  const storage=w.localStorage;
  let scope=storage.getItem(marker), live=false,request,states={};
@@ -73,7 +80,7 @@ export function installOrdering(w=window){
    next.counts[p.name]=String(w.pgPhysicalCountFrom(next.counts,p));
   Object.assign(next.adjustments,adjustments);Object.assign(next.adjustmentMeta,meta);
   const drafts=w.pgDrafts(),sessions=w.pgSession();
-  drafts[type]={id:snap.id,createdAt:snap.updatedAt,seasonalProfile:snap.fields.length?snap.seasonalProfile:w.pgCurrentSeasonalSnapshot(),adjustments,adjustmentMeta:meta,note:next.notes[noteKey]};
+  drafts[type]={id:snap.id,createdAt:snap.updatedAt,seasonalProfile:(snap.fields.length||(snap.workflowState?.replacedDraft&&snap.workflowState.targetsThrough>=new Date(Date.now()-14400000).toISOString().slice(0,10)))?snap.seasonalProfile:w.pgCurrentSeasonalSnapshot(),adjustments,adjustmentMeta:meta,note:next.notes[noteKey]};
   sessions[type]={id:snap.id,date:w.pgTodayKey(),started:!!touched.size,touched:[...touched]};
   Object.assign(w.S,next);
   w.lsSet('sbb-counts',next.counts);w.lsSet(w.PG_DRAFT_KEY,drafts);w.pgSaveSession(sessions);
@@ -87,13 +94,26 @@ export function installOrdering(w=window){
   try{
    const workspace=s.type,j=s.journal;
    if(j.state().submission){await submit(s,j.state().submission.order,true);return;}
-   await j.flush();
+   let failure;
+   try{await j.flush();}catch(error){failure=error;}
    let snap=await request('read',{workspace});
    if(!snap){
     await request('open',{workspace,seasonal:w.pgCurrentSeasonalSnapshot()});
     snap=await request('read',{workspace});
    }
    if(!snap?.id||snap.state!=='active'||!Array.isArray(snap.fields))throw Error('No draft');
+   if(replacesDraft(snap,s.snap?.id,workspace,j.state())){
+    if(editing())return;
+    const backup=s.prefix+':archived:'+s.snap.id;
+    storage.setItem(backup,JSON.stringify({snapshot:s.snap,journal:j.state(),local:capture(workspace)}));
+    storage.removeItem(s.prefix);
+    const flags=w.pgEmailStatus();delete flags[w.pgDraftNoteKey(workspace)];w.lsSet('pourgrid-email-status',flags);
+    s.conflicts=snap.conflicts||[];
+    project(s,snap);s.force=false;
+    if(s.conflicts.length){s.conflictDraft=snap.id;signal(s,'conflict');}
+    return;
+   }
+   if(failure)throw failure;
    const head=j.state().edits[0];
    if(head&&!head.conflict){schedule(s);return;}
    s.conflicts=snap.conflicts||[];
