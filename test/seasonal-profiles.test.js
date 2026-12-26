@@ -76,7 +76,7 @@ test('Sapphire event goals respect unit basis, edited floors, zero, dates and ve
     html.slice(html.indexOf('function pgBeerComparison'),html.indexOf('function pgHolidayReview')),ctx);
   const target=(name,overrides={},week='2026-12-26')=>ctx.pgEventTarget({...products.find(p=>p.name===name),...overrides},{targetPlan:'sbb-events-v1',holidayWeek:week});
   assert.equal(target('Stoli Vodka'),180);
-  assert.equal(target('Stoli Vodka',{buildTo:200}),200);
+  assert.equal(target('Stoli Vodka',{buildTo:200}),350);
   assert.equal(target('Stoli Vodka',{buildTo:0}),null);
   assert.equal(target('Stoli Vodka',{bottleMl:750}),null);
   assert.equal(target('Bacardi Gold',{},'2026-12-19'),84);
@@ -151,4 +151,28 @@ test('verified Green and White Tea volumes share one recipe and never stack on h
   }
   assert.equal(ctx.pgTeaShotDemand("Jameson Irish Whiskey"),null);
   assert.match(html,/Covered within target, not added again/);
+});
+
+test('NYE raises every active Sapphire target in its own stock units',()=>{
+ const products=JSON.parse(html.split('var PG_V12_PRODUCTS=')[1].split(';')[0]).filter(p=>p.name!=='Soca cans');
+ const profile={targetPlan:'sbb-events-v1',holidayWeek:'2026-12-26'};
+ const ctx={PRODUCTS:products,PG_SEED_PRODUCTS:products,PG_PROPERTY:{seedCatalog:'sapphire-v12',locationName:'Sapphire Beach Bar'},
+  PourGridVision:require('../pourgrid-vision.js'),PourGridProductPersistence:{resolve:()=>null},
+  PourGridSeasonal:{isSapphire:()=>true},pgDraftRecord:()=>({seasonalProfile:profile}),pgDraftTypeForProduct:p=>p.dist==='Merchants'?'merchants':'bar',
+  pgIsMerchantProduct:p=>p.dist==='Merchants'};
+ const section=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+ vm.runInNewContext(section('var PG_CASE_BUILD_TO_PRODUCTS=','function pgCatalogEdits')+
+  section('function pgRequiresCaseBuildTo','function pgMigrateBottleBuildToUnits')+
+  section('var PG_PACKAGING=','function pgCatalogPackagingEdits')+'function pgCatalogPackagingEdits(){return {}}\n'+
+  section('var PG_BULK_FRUIT=','function pgCountKey')+section('function pgVisionProducts(products)','\n')+
+  section('var PG_EVENT_STOCK=','function pgPersistDraft')+section('function pgBeerComparison','function pgHolidayReview'),ctx);
+ const raised=p=>ctx.pgSeasonalProfileForProduct(p).itemTarget;
+ for(const p of products)assert.ok(raised(p)>p.buildTo,p.name);
+ const target=name=>raised(products.find(p=>p.name===name));
+ assert.equal(target('Ketel One'),12);
+ assert.equal(target('Suncruiser Half & Half'),15);
+ assert.equal(target("Tito's Handmade Vodka"),144);
+ assert.equal(raised({name:'Custom',cat:'Vodka',buildTo:4,unit:'Bottle'}),7);
+ profile.holidayWeek='2026-12-19';
+ assert.equal(target('Ketel One'),undefined);
 });
